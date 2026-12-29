@@ -26,7 +26,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     enum Card {
         ALCHEMIST("Alchemist", '\uE001', 0), VINDICATOR("Vindicator", '\uE002', 30),
-        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30), LIGHTNING("Lightning", '\uE007', 45);
+        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30), LIGHTNING("Lightning", '\uE007', 45), COLLECTOR("Collector", '\uE008', 30);
         final String title; final char icon; final int cooldown;
         Card(String t, char i, int c) { title = t; icon = i; cooldown = c; }
     }
@@ -83,6 +83,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     @Override public void onDisable() {
+        new ArrayList<>(loot.keySet()).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         minions.forEach(Entity::remove);
         cages.forEach(b -> { if (b.getType() == Material.BARRIER) b.setType(Material.AIR); });
         getServer().getOnlinePlayers().forEach(this::giveHelmetBack);
@@ -193,6 +194,77 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
+    /* ---------- Collector ---------- */
+    private final Map<Inventory, Mob> loot = new HashMap<>();
+
+    // Right-clicking directly on a target
+    @EventHandler public void onClickEntity(PlayerInteractEntityEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        Player p = e.getPlayer();
+        Card c = equipped(p);
+        if ((c == Card.VINDICATOR || c == Card.NETHERITE || c == Card.BARRIER || c == Card.COLLECTOR) && left(p, c.name()) == 0) use(p, false);
+    }
+
+    private boolean steal(Player p) {
+        if (!(p.getTargetEntity(6) instanceof LivingEntity t) || t.getEquipment() == null) return false;
+        if (t.getScoreboardTags().contains("card_dummy") && !p.isOp()) return false;
+        var gear = t.getEquipment();
+        EquipmentSlot slot = gear.getItemInMainHand().isEmpty() ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+        ItemStack it = gear.getItem(slot);
+        if (it.isEmpty()) return false;
+        gear.setItem(slot, null);
+        give(p, it);
+        return true;
+    }
+
+    private boolean peek(Player p) {
+        Entity t = p.getTargetEntity(8);
+        if (t != null && t.getScoreboardTags().contains("card_dummy") && !p.isOp()) return false;
+        Inventory open = null;
+        if (t instanceof InventoryHolder h) open = h.getInventory();
+        else if (t instanceof Mob m) {
+            if (loot.containsValue(m)) return false;
+            var gear = m.getEquipment();
+            open = Bukkit.createInventory(null, 9, Component.text("Collected gear"));
+            ItemStack[] armor = gear.getArmorContents();
+            for (int i = 0; i < 4; i++) open.setItem(i, armor[3 - i]);
+            open.setItem(4, gear.getItemInMainHand());
+            open.setItem(5, gear.getItemInOffHand());
+            gear.clear();
+            loot.put(open, m);
+        } else {
+            Block b = p.getTargetBlockExact(8);
+            if (b != null && b.getState() instanceof InventoryHolder h) open = h.getInventory();
+        }
+        if (open == null) return false;
+        Inventory shown = open;
+        p.openInventory(shown);
+        later(10, () -> { if (p.getOpenInventory().getTopInventory().equals(shown)) p.closeInventory(); });
+        return true;
+    }
+
+    // Put a mob's gear back when the window closes
+    @EventHandler public void onClose(org.bukkit.event.inventory.InventoryCloseEvent e) {
+        Mob m = loot.remove(e.getInventory());
+        if (m == null || !(e.getPlayer() instanceof Player p)) return;
+        Inventory i = e.getInventory();
+        boolean alive = m.isValid() && !m.isDead();
+        if (alive) {
+            var gear = m.getEquipment();
+            gear.setArmorContents(new ItemStack[]{i.getItem(3), i.getItem(2), i.getItem(1), i.getItem(0)});
+            gear.setItemInMainHand(i.getItem(4));
+            gear.setItemInOffHand(i.getItem(5));
+        }
+        for (int n = alive ? 6 : 0; n < 9; n++) if (i.getItem(n) != null) give(p, i.getItem(n));
+    }
+
+    // Close any open view of a player who leaves or dies
+    private void closeViews(Player target) {
+        new ArrayList<>(target.getInventory().getViewers()).forEach(v -> { if (!v.equals(target)) v.closeInventory(); });
+    }
+    @EventHandler public void onTargetQuit(PlayerQuitEvent e) { closeViews(e.getPlayer()); }
+    @EventHandler public void onTargetDeath(PlayerDeathEvent e) { closeViews(e.getEntity()); }
+
     /* ---------- crafting items ---------- */
     private ItemStack part(String name, String id, String lore) {
         ItemStack it = item(name, id, new NamespacedKey(this, "part"), id, lore);
@@ -229,7 +301,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private static final Map<Card, String> GOALS = Map.of(
         Card.ALCHEMIST, "Drink 5 potions", Card.VINDICATOR, "Kill 3 vindicators", Card.REVIVE, "Use a Totem of Undying",
         Card.NETHERITE, "Wear a full set of netherite armor", Card.BARRIER, "Defeat the Wither", Card.HASTE, "Mine 500 stone or deepslate",
-        Card.LIGHTNING, "Kill 20 creepers");
+        Card.LIGHTNING, "Kill 20 creepers", Card.COLLECTOR, "Earn all the other cards");
 
     @SuppressWarnings({"deprecation", "removal"})
     private void advancement(String id, String parent, String model, String title, String text) {
@@ -262,6 +334,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         award(p, "root");
         for (Card c : Card.values()) {
             boolean done = switch (c) {
+                case COLLECTOR -> Arrays.stream(Card.values()).filter(o -> o != Card.COLLECTOR).allMatch(o -> {
+                    var a = Bukkit.getAdvancement(new NamespacedKey(this, o.name().toLowerCase()));
+                    return a != null && p.getAdvancementProgress(a).isDone();
+                });
                 case ALCHEMIST -> p.getStatistic(Statistic.USE_ITEM, Material.POTION) >= 5;
                 case VINDICATOR -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.VINDICATOR) >= 3;
                 case REVIVE -> p.getStatistic(Statistic.USE_ITEM, Material.TOTEM_OF_UNDYING) >= 1;
@@ -340,7 +416,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void rightClickAbility(PlayerInteractEvent e) {
         Player p = e.getPlayer();
         Card c = equipped(p);
-        if (c != Card.VINDICATOR && c != Card.NETHERITE && c != Card.BARRIER) return;
+        if (c != Card.VINDICATOR && c != Card.NETHERITE && c != Card.BARRIER && c != Card.COLLECTOR) return;
         if (e.getClickedBlock() != null && e.getClickedBlock().getType().isInteractable()) return;
         ItemStack it = e.getItem();
         if (it != null) {
@@ -393,6 +469,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                     if (look != null) { emptyChunk(look.getChunk()); cool(p, key, 120); }
                     else p.sendMessage("Look at a block in the chunk you want to empty.");
                 }
+            }
+            case COLLECTOR -> {
+                if (ult ? peek(p) : steal(p)) cool(p, key, c.cooldown);
+                else p.sendMessage(ult ? "Look at a player, mob or container." : "Look at someone holding an item.");
             }
             case LIGHTNING -> {
                 if (!ult) p.sendMessage("Lightning's first ability is passive: hit 3 times.");
