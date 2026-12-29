@@ -25,7 +25,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     enum Card {
         ALCHEMIST("Alchemist", '\uE001', 0), VINDICATOR("Vindicator", '\uE002', 30),
-        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30);
+        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30), LIGHTNING("Lightning", '\uE007', 45);
         final String title; final char icon; final int cooldown;
         Card(String t, char i, int c) { title = t; icon = i; cooldown = c; }
     }
@@ -99,7 +99,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private ItemStack card(Card c, boolean up) {
         String id = c.name().toLowerCase();
         ItemStack it = item(c.title + " Card" + (up ? " ★" : ""), id + (up ? "_up" : ""), cardKey, id,
-            "Right-click to equip", "Sneak + F to use");
+            "Right-click to equip", "Then: right-click = first ability, F = upgraded");
         if (up) {
             ItemMeta m = it.getItemMeta();
             m.getPersistentDataContainer().set(upKey, PersistentDataType.BYTE, (byte) 1);
@@ -159,6 +159,17 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("use") && s instanceof Player p) { use(p, false); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("ult") && s instanceof Player p) { use(p, true); return true; }
+        if (a.length == 1 && a[0].equalsIgnoreCase("list")) {
+            s.sendMessage("Cards: " + String.join(", ", Arrays.stream(Card.values()).map(c -> c.title).toList()));
+            return true;
+        }
+        if (a.length >= 1 && a[0].equalsIgnoreCase("giveall") && s.isOp()) {
+            Player t = a.length > 1 ? getServer().getPlayer(a[1]) : (s instanceof Player p ? p : null);
+            if (t == null) return false;
+            for (Card c : Card.values()) give(t, card(c, false));
+            give(t, upgrader());
+            return true;
+        }
         if (a.length < 2 || !a[0].equalsIgnoreCase("give") || !s.isOp()) return false;
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
@@ -172,9 +183,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onClick(PlayerInteractEvent e) {
         if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
         ItemStack it = e.getItem();
-        if (it == null || !it.hasItemMeta()) return;
-        var data = it.getItemMeta().getPersistentDataContainer();
         Player p = e.getPlayer();
+        if (it == null || !it.hasItemMeta()) { rightClickAbility(e); return; }
+        var data = it.getItemMeta().getPersistentDataContainer();
         var mine = p.getPersistentDataContainer();
         if (data.has(upgraderKey, PersistentDataType.STRING)) {
             e.setCancelled(true);
@@ -191,19 +202,38 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             else mine.remove(upKey);
             it.setAmount(0);
             if (old != null) give(p, card(old, oldUp));
-        }
+        } else rightClickAbility(e);
     }
 
-    // Sneak + F = normal ability. Sneak + left-click air (empty hand) = upgraded ability.
-    @EventHandler public void onSwap(PlayerSwapHandItemsEvent e) {
-        if (!e.getPlayer().isSneaking() || equipped(e.getPlayer()) == null) return;
-        e.setCancelled(true);
-        use(e.getPlayer(), false);
-    }
-
-    @EventHandler public void onPunch(PlayerInteractEvent e) {
+    // First ability: right-click with empty hand (on a block), sword, axe, pickaxe or mace
+    private void rightClickAbility(PlayerInteractEvent e) {
         Player p = e.getPlayer();
-        if (e.getAction() == Action.LEFT_CLICK_AIR && p.isSneaking() && e.getItem() == null && upgraded(p)) use(p, true);
+        Card c = equipped(p);
+        if (c != Card.VINDICATOR && c != Card.NETHERITE && c != Card.BARRIER) return;
+        if (e.getClickedBlock() != null && e.getClickedBlock().getType().isInteractable()) return;
+        ItemStack it = e.getItem();
+        if (it != null) {
+            String n = it.getType().name();
+            if (!n.endsWith("_SWORD") && !n.endsWith("_AXE") && !n.endsWith("_PICKAXE") && !n.equals("MACE")) return;
+        }
+        if (left(p, c.name()) == 0) use(p, false);
+    }
+
+    // Upgraded ability: offhand key (F). Sneak + F still swaps hands.
+    @EventHandler public void onSwap(PlayerSwapHandItemsEvent e) {
+        Player p = e.getPlayer();
+        if (p.isSneaking() || !upgraded(p) || equipped(p) == Card.ALCHEMIST) return;
+        e.setCancelled(true);
+        use(p, true);
+    }
+
+    @EventHandler public void onCardDeath(PlayerDeathEvent e) {
+        Player p = e.getEntity();
+        Card c = equipped(p);
+        if (c == null) return;
+        e.getDrops().add(card(c, upgraded(p)));
+        p.getPersistentDataContainer().remove(cardKey);
+        p.getPersistentDataContainer().remove(upKey);
     }
 
     private void use(Player p, boolean ult) {
@@ -232,6 +262,11 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                     if (look != null) { emptyChunk(look.getChunk()); cool(p, key, 120); }
                     else p.sendMessage("Look at a block in the chunk you want to empty.");
                 }
+            }
+            case LIGHTNING -> {
+                if (!ult) p.sendMessage("Lightning's first ability is passive: hit 3 times.");
+                else if (bigBolt(p)) cool(p, key, c.cooldown);
+                else p.sendMessage("Look at a block within 40 blocks.");
             }
             case HASTE -> {
                 if (!ult) p.sendMessage("Haste II is always on while this card is equipped.");
@@ -265,13 +300,50 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
     public void onHit(EntityDamageByEntityEvent e) {
         if (!(e.getDamager() instanceof Player p) || !(e.getEntity() instanceof LivingEntity)) return;
-        if (equipped(p) != Card.ALCHEMIST || e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) return;
+        if (e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) return;
+        if (equipped(p) == Card.LIGHTNING) {
+            if (hits.merge(p.getUniqueId(), 1, Integer::sum) < 3) return;
+            hits.remove(p.getUniqueId());
+            LivingEntity victim = (LivingEntity) e.getEntity();
+            getServer().getScheduler().runTaskLater(this, () -> {
+                victim.getWorld().strikeLightningEffect(victim.getLocation());
+                victim.damage(5);
+            }, 11);
+            return;
+        }
+        if (equipped(p) != Card.ALCHEMIST) return;
         if (hits.merge(p.getUniqueId(), 1, Integer::sum) < 5) return;
         hits.remove(p.getUniqueId());
         PotionEffectType[] good = { PotionEffectType.SPEED, PotionEffectType.STRENGTH, PotionEffectType.REGENERATION,
             PotionEffectType.RESISTANCE, PotionEffectType.FIRE_RESISTANCE, PotionEffectType.JUMP_BOOST, PotionEffectType.HASTE };
         p.addPotionEffect(new PotionEffect(good[new Random().nextInt(good.length)], 8 * 20, upgraded(p) ? 1 : 0));
         p.playSound(p, Sound.BLOCK_BREWING_STAND_BREW, 1, 1.4f);
+    }
+
+    /* ---------- Lightning: breaks stone and wood, then storms for 6 seconds ---------- */
+    private boolean bigBolt(Player p) {
+        Block hit = p.getTargetBlockExact(40);
+        if (hit == null) return false;
+        for (int x = -4; x <= 4; x++) for (int y = -4; y <= 4; y++) for (int z = -4; z <= 4; z++) {
+            if (x * x + y * y + z * z > 18) continue;
+            Block b = hit.getRelative(x, y, z);
+            Material m = b.getType();
+            boolean breakable = Tag.BASE_STONE_OVERWORLD.isTagged(m) || Tag.STONE_BRICKS.isTagged(m)
+                || m == Material.COBBLESTONE || Tag.LOGS.isTagged(m) || Tag.PLANKS.isTagged(m)
+                || Tag.WOODEN_STAIRS.isTagged(m) || Tag.WOODEN_SLABS.isTagged(m) || Tag.WOODEN_FENCES.isTagged(m);
+            if (breakable && new org.bukkit.event.block.BlockBreakEvent(b, p).callEvent()) b.breakNaturally();
+        }
+        Location at = hit.getLocation().add(0.5, 1, 0.5);
+        new BukkitRunnable() {
+            int strikes = 0;
+            public void run() {
+                if (++strikes > 6) { cancel(); return; }
+                for (int i = -1; i <= 1; i++) at.getWorld().strikeLightningEffect(at.clone().add(i * 1.5, 0, 0));
+                for (Entity x : at.getWorld().getNearbyEntities(at, 4, 4, 4))
+                    if (x instanceof LivingEntity le && !x.equals(p)) le.damage(5);
+            }
+        }.runTaskTimer(this, 0, 20);
+        return true;
     }
 
     /* ---------- Vindicator ---------- */
