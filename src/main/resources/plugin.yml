@@ -5,4 +5,4 @@ api-version: '1.21.11'
 commands:
   card:
     description: Card mod
-    usage: /card give <alchemist|vindicator|revive|netherite|barrier|haste|upgrader> [player] | /card use | /card ult | /card unequip
+    usage: /card give <alchemist|vindicator|revive|netherite|barrier|haste|lightning|upgrader> [player] | /card use | /card ult | /card list | /card giveall [player] | /card unequip
