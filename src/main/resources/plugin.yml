@@ -1,8 +1,8 @@
-name: CardMod
+\name: CardMod
 version: '1.0'
 main: me.cards.CardsPlugin
 api-version: '1.21.11'
 commands:
   card:
     description: Card mod
-    usage: /card give <alchemist|vindicator|revive|netherite|barrier|haste|lightning|collector|upgrader|shard|core> [player] | /card use | /card ult | /card list | /card giveall [player] | /card dummy [remove] | /card unequip
+    usage: /card give <alchemist|vindicator|revive|netherite|barrier|haste|lightning|collector|upgrader|shard|core|awaken> [player] | /card use | /card ult | /card third | /card list | /card giveall [player] | /card dummy [remove] | /card unequip
