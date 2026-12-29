@@ -25,7 +25,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     enum Card {
         ALCHEMIST("Alchemist", '\uE001', 0), VINDICATOR("Vindicator", '\uE002', 30),
-        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30);
+        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30);
         final String title; final char icon; final int cooldown;
         Card(String t, char i, int c) { title = t; icon = i; cooldown = c; }
     }
@@ -57,9 +57,12 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             for (Player p : getServer().getOnlinePlayers()) {
                 Card c = equipped(p);
                 if (c == null) continue;
-                long left = left(p, c);
+                if (c == Card.HASTE) p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 40, 1));
+                long left = left(p, c.name());
+                long ult = left(p, c.name() + "_UP");
                 p.sendActionBar(Component.text(String.valueOf(c.icon), NamedTextColor.WHITE)
-                    .append(Component.text(" " + c.title + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY"),
+                    .append(Component.text(" " + c.title + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY")
+                        + (upgraded(p) ? "  |  ★ " + (ult > 0 ? ult + "s" : "READY") : ""),
                         upgraded(p) ? NamedTextColor.GOLD : NamedTextColor.AQUA)));
             }
         }, 10, 10);
@@ -122,22 +125,25 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         p.getInventory().addItem(it).values().forEach(x -> p.getWorld().dropItem(p.getLocation(), x));
     }
 
-    private long left(Player p, Card c) {
-        return Math.max(0, (cooldowns.getOrDefault(p.getUniqueId() + c.name(), 0L) - System.currentTimeMillis() + 999) / 1000);
+    private long left(Player p, String key) {
+        return Math.max(0, (cooldowns.getOrDefault(p.getUniqueId() + key, 0L) - System.currentTimeMillis() + 999) / 1000);
     }
 
-    private void cool(Player p, Card c, int seconds) {
-        cooldowns.put(p.getUniqueId() + c.name(), System.currentTimeMillis() + seconds * 1000L);
+    private void cool(Player p, String key, int seconds) {
+        cooldowns.put(p.getUniqueId() + key, System.currentTimeMillis() + seconds * 1000L);
     }
 
     private void later(int seconds, Runnable r) {
         getServer().getScheduler().runTaskLater(this, r, seconds * 20L);
     }
 
-    private List<Player> nearby(Player p, double range) {
-        return p.getWorld().getPlayers().stream()
-            .filter(o -> !o.equals(p) && o.getGameMode() != GameMode.SPECTATOR && o.getGameMode() != GameMode.CREATIVE)
-            .filter(o -> o.getLocation().distanceSquared(p.getLocation()) <= range * range).toList();
+    private List<LivingEntity> nearby(Player p, double range) {
+        return p.getNearbyEntities(range, range, range).stream()
+            .filter(x -> x instanceof Mob || (x instanceof Player o && o.getGameMode() != GameMode.SPECTATOR))
+            .filter(x -> !p.getUniqueId().toString().equals(x.getPersistentDataContainer().get(minionKey, PersistentDataType.STRING)))
+            .map(x -> (LivingEntity) x)
+            .sorted(Comparator.comparingDouble((LivingEntity x) -> x.getLocation().distanceSquared(p.getLocation())))
+            .toList();
     }
 
     /* ---------- command ---------- */
@@ -151,6 +157,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             }
             return true;
         }
+        if (a.length == 1 && a[0].equalsIgnoreCase("use") && s instanceof Player p) { use(p, false); return true; }
+        if (a.length == 1 && a[0].equalsIgnoreCase("ult") && s instanceof Player p) { use(p, true); return true; }
         if (a.length < 2 || !a[0].equalsIgnoreCase("give") || !s.isOp()) return false;
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
@@ -186,27 +194,71 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    // Sneak + F = normal ability. Sneak + left-click air (empty hand) = upgraded ability.
     @EventHandler public void onSwap(PlayerSwapHandItemsEvent e) {
-        Player p = e.getPlayer();
-        Card c = equipped(p);
-        if (c == null || !p.isSneaking()) return;
+        if (!e.getPlayer().isSneaking() || equipped(e.getPlayer()) == null) return;
         e.setCancelled(true);
-        if (left(p, c) > 0) return;
-        boolean up = upgraded(p);
+        use(e.getPlayer(), false);
+    }
+
+    @EventHandler public void onPunch(PlayerInteractEvent e) {
+        Player p = e.getPlayer();
+        if (e.getAction() == Action.LEFT_CLICK_AIR && p.isSneaking() && e.getItem() == null && upgraded(p)) use(p, true);
+    }
+
+    private void use(Player p, boolean ult) {
+        Card c = equipped(p);
+        if (c == null) { p.sendMessage("Equip a card first: hold it and right-click."); return; }
+        if (ult && !upgraded(p)) { p.sendMessage("Upgrade this card first."); return; }
+        String key = c.name() + (ult ? "_UP" : "");
+        if (left(p, key) > 0) { p.sendMessage("Ready in " + left(p, key) + "s."); return; }
         switch (c) {
             case ALCHEMIST -> p.sendMessage("Alchemist is passive: land 5 hits.");
-            case VINDICATOR -> { if (up) ravager(p); else vexes(p); cool(p, c, c.cooldown); }
+            case VINDICATOR -> { if (ult) ravager(p); else vexes(p); cool(p, key, c.cooldown); }
             case REVIVE -> {
-                if (!up) { p.sendMessage("Revive is passive: it saves you from death."); return; }
-                if (helmets(p)) cool(p, c, c.cooldown);
+                if (!ult) p.sendMessage("Revive's normal ability is passive: it saves you from death.");
+                else if (helmets(p)) cool(p, key, c.cooldown);
+                else p.sendMessage("No one within 10 blocks.");
             }
-            case NETHERITE -> { if (netherite(p, up)) cool(p, c, c.cooldown); }
+            case NETHERITE -> {
+                if (netherite(p, ult)) cool(p, key, c.cooldown);
+                else p.sendMessage(ult ? "No one within 8 blocks." : "Look at a player or mob within 10 blocks.");
+            }
             case BARRIER -> {
-                Block look = p.getTargetBlockExact(30);
-                if (up && look != null) { emptyChunk(look.getChunk()); cool(p, c, 120); }
-                else if (trap(p)) cool(p, c, c.cooldown);
+                if (!ult) {
+                    if (trap(p)) cool(p, key, c.cooldown); else p.sendMessage("No one within 8 blocks.");
+                } else {
+                    Block look = p.getTargetBlockExact(30);
+                    if (look != null) { emptyChunk(look.getChunk()); cool(p, key, 120); }
+                    else p.sendMessage("Look at a block in the chunk you want to empty.");
+                }
+            }
+            case HASTE -> {
+                if (!ult) p.sendMessage("Haste II is always on while this card is equipped.");
+                else { drill(p); cool(p, key, c.cooldown); }
             }
         }
+    }
+
+    /* ---------- Haste drill: breaks 3x3 where you look for 10 seconds ---------- */
+    private void drill(Player p) {
+        ItemStack tool = new ItemStack(Material.NETHERITE_PICKAXE);
+        new BukkitRunnable() {
+            int runs = 0;
+            public void run() {
+                if (++runs > 50 || !p.isOnline() || p.isDead()) { cancel(); return; }
+                Block hit = p.getTargetBlockExact(5);
+                var face = p.getTargetBlockFace(5);
+                if (hit == null || face == null) return;
+                for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+                    Block x = face.getModY() != 0 ? hit.getRelative(a, 0, b)
+                        : face.getModX() != 0 ? hit.getRelative(0, a, b) : hit.getRelative(a, b, 0);
+                    if (x.getType().isAir() || x.isLiquid() || x.getType().getHardness() < 0 || x.getState() instanceof TileState) continue;
+                    if (new org.bukkit.event.block.BlockBreakEvent(x, p).callEvent()) x.breakNaturally(tool);
+                }
+                p.playSound(p, Sound.BLOCK_STONE_BREAK, 1, 0.6f);
+            }
+        }.runTaskTimer(this, 0, 4);
     }
 
     /* ---------- Alchemist ---------- */
@@ -290,8 +342,22 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean helmets(Player p) {
-        List<Player> targets = nearby(p, 10);
-        for (Player t : targets) {
+        List<LivingEntity> targets = nearby(p, 10);
+        for (LivingEntity x : targets) {
+            if (x instanceof Mob m) {
+                ItemStack old = m.getEquipment().getHelmet();
+                m.getEquipment().setHelmet(null);
+                later(15, () -> m.getEquipment().setHelmet(old));
+                new BukkitRunnable() {
+                    int time = 0;
+                    public void run() {
+                        if (++time > 15 || !m.isValid()) { cancel(); return; }
+                        m.damage(1, p);
+                    }
+                }.runTaskTimer(this, 20, 20);
+                continue;
+            }
+            Player t = (Player) x;
             ItemStack h = t.getInventory().getHelmet();
             if (h != null && !h.isEmpty() && !t.getPersistentDataContainer().has(helmetKey, PersistentDataType.BYTE_ARRAY)) {
                 t.getPersistentDataContainer().set(helmetKey, PersistentDataType.BYTE_ARRAY, h.serializeAsBytes());
@@ -331,13 +397,20 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean netherite(Player p, boolean up) {
-        List<Player> targets;
+        List<LivingEntity> targets;
         if (up) targets = nearby(p, 8);
         else {
             Entity x = p.getTargetEntity(10);
-            targets = x instanceof Player t && nearby(p, 12).contains(t) ? List.of(t) : List.of();
+            targets = x != null && nearby(p, 12).contains(x) ? List.of((LivingEntity) x) : List.of();
         }
-        for (Player t : targets) {
+        for (LivingEntity target : targets) {
+            if (target instanceof Mob m) {
+                ItemStack[] old = m.getEquipment().getArmorContents();
+                m.getEquipment().setArmorContents(new ItemStack[4]);
+                later(8, () -> m.getEquipment().setArmorContents(old));
+                continue;
+            }
+            Player t = (Player) target;
             t.closeInventory();
             strip(t);
             List<ItemStack> items = new ArrayList<>(Arrays.asList(t.getInventory().getStorageContents()));
@@ -351,8 +424,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     /* ---------- Barrier ---------- */
     private boolean trap(Player p) {
-        List<Player> targets = nearby(p, 8);
-        for (Player t : targets) {
+        List<LivingEntity> targets = nearby(p, 8);
+        for (LivingEntity t : targets) {
             List<Block> mine = new ArrayList<>();
             Block c = t.getLocation().getBlock();
             for (int x = -1; x <= 1; x++) for (int y = -1; y <= 2; y++) for (int z = -1; z <= 1; z++) {
