@@ -7,6 +7,7 @@ import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
 import org.bukkit.command.*;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
@@ -170,6 +171,13 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             give(t, upgrader());
             return true;
         }
+        if (a.length >= 1 && a[0].equalsIgnoreCase("dummy") && s instanceof Player p) {
+            if (!p.isOp()) { p.sendMessage("Only operators can spawn dummies."); return true; }
+            if (a.length > 1 && a[1].equalsIgnoreCase("remove")) {
+                p.getNearbyEntities(20, 20, 20).stream().filter(x -> x.getScoreboardTags().contains("card_dummy")).forEach(Entity::remove);
+            } else dummy(p);
+            return true;
+        }
         if (a.length < 2 || !a[0].equalsIgnoreCase("give") || !s.isOp()) return false;
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
@@ -177,6 +185,41 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         try { give(t, card(Card.valueOf(a[1].toUpperCase()), false)); }
         catch (IllegalArgumentException e) { return false; }
         return true;
+    }
+
+    /* ---------- test dummy ---------- */
+    private void dummy(Player p) {
+        Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(3));
+        at.setYaw(p.getLocation().getYaw() + 180);
+        at.setPitch(0);
+        p.getWorld().spawn(at, Zombie.class, z -> {
+            z.addScoreboardTag("card_dummy");
+            z.customName(Component.text("Dummy", NamedTextColor.RED));
+            z.setCustomNameVisible(true);
+            z.setAdult();
+            z.setAware(false);
+            z.setSilent(true);
+            z.setShouldBurnInDay(false);
+            z.setRemoveWhenFarAway(false);
+            z.setCanPickupItems(false);
+            var gear = z.getEquipment();
+            gear.setHelmet(maxed(Material.NETHERITE_HELMET, Enchantment.PROTECTION, Enchantment.RESPIRATION, Enchantment.AQUA_AFFINITY));
+            gear.setChestplate(maxed(Material.NETHERITE_CHESTPLATE, Enchantment.PROTECTION));
+            gear.setLeggings(maxed(Material.NETHERITE_LEGGINGS, Enchantment.PROTECTION, Enchantment.SWIFT_SNEAK));
+            gear.setBoots(maxed(Material.NETHERITE_BOOTS, Enchantment.PROTECTION, Enchantment.FEATHER_FALLING, Enchantment.DEPTH_STRIDER));
+            gear.setItemInMainHand(maxed(Material.NETHERITE_SWORD, Enchantment.SHARPNESS));
+            for (EquipmentSlot slot : new EquipmentSlot[] { EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+                    EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.HAND })
+                gear.setDropChance(slot, 0);
+        });
+    }
+
+    private ItemStack maxed(Material type, Enchantment... enchants) {
+        ItemStack it = new ItemStack(type);
+        for (Enchantment e : enchants) it.addUnsafeEnchantment(e, e.getMaxLevel());
+        it.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+        it.addUnsafeEnchantment(Enchantment.MENDING, 1);
+        return it;
     }
 
     /* ---------- equip, upgrade, use ---------- */
