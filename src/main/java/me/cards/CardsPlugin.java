@@ -31,7 +31,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Card(String t, char i, int c) { title = t; icon = i; cooldown = c; }
     }
 
-    private NamespacedKey cardKey, upKey, upgraderKey, helmetKey, minionKey;
+    private NamespacedKey awakeKey, cardKey, upKey, upgraderKey, helmetKey, minionKey;
     private final Map<String, Long> cooldowns = new HashMap<>();
     private final Map<UUID, Integer> hits = new HashMap<>();
     private final Set<Entity> minions = new HashSet<>();
@@ -40,6 +40,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     @Override public void onEnable() {
         cardKey = new NamespacedKey(this, "card");
+        awakeKey = new NamespacedKey(this, "awakened");
         upKey = new NamespacedKey(this, "upgraded");
         upgraderKey = new NamespacedKey(this, "upgrader");
         helmetKey = new NamespacedKey(this, "helmet");
@@ -54,6 +55,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                    'D', new RecipeChoice.MaterialChoice(Material.DIAMOND_BLOCK)));
         recipe("card_upgrader", upgrader(), new String[]{" S ", "SCS", " S "},
             Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core)));
+        recipe("awaken_card", awaken(), new String[]{" S ", "CNC", " S "},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core),
+                   'N', new RecipeChoice.MaterialChoice(Material.NETHER_STAR)));
         loadAdvancements();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
@@ -67,7 +71,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 long ult = left(p, c.name() + "_UP");
                 p.sendActionBar(Component.text(String.valueOf(c.icon), NamedTextColor.WHITE)
                     .append(Component.text(" " + c.title + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY")
-                        + (upgraded(p) ? "  |  ★ " + (ult > 0 ? ult + "s" : "READY") : ""),
+                        + (upgraded(p) ? "  |  ★ " + (ult > 0 ? ult + "s" : "READY") : "")
+                        + (awakened(p) ? "  |  ✦ " + (left(p, c.name() + "_3") > 0 ? left(p, c.name() + "_3") + "s" : "READY") : ""),
                         upgraded(p) ? NamedTextColor.GOLD : NamedTextColor.AQUA)));
             }
         }, 10, 10);
@@ -85,6 +90,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     @Override public void onDisable() {
         new ArrayList<>(loot.keySet()).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         minions.forEach(Entity::remove);
+        pits.forEach(l -> l.forEach(st -> st.update(true, false)));
         cages.forEach(b -> { if (b.getType() == Material.BARRIER) b.setType(Material.AIR); });
         getServer().getOnlinePlayers().forEach(this::giveHelmetBack);
     }
@@ -157,9 +163,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a.length == 1 && a[0].equalsIgnoreCase("unequip") && s instanceof Player p) {
             Card c = equipped(p);
             if (c != null) {
-                give(p, card(c, upgraded(p)));
+                give(p, equippedItem(p));
                 p.getPersistentDataContainer().remove(cardKey);
                 p.getPersistentDataContainer().remove(upKey);
+                p.getPersistentDataContainer().remove(awakeKey);
             }
             return true;
         }
@@ -174,8 +181,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             if (t == null) return false;
             for (Card c : Card.values()) give(t, card(c, false));
             give(t, upgrader());
+            give(t, awaken());
             return true;
         }
+        if (a.length == 1 && a[0].equalsIgnoreCase("third") && s instanceof Player p) { third(p); return true; }
         if (a.length >= 1 && a[0].equalsIgnoreCase("dummy") && s instanceof Player p) {
             if (!p.isOp()) { p.sendMessage("Only operators can spawn dummies."); return true; }
             if (a.length > 1 && a[1].equalsIgnoreCase("remove")) {
@@ -187,11 +196,82 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
         if (a[1].equalsIgnoreCase("upgrader")) { give(t, upgrader()); return true; }
+        if (a[1].equalsIgnoreCase("awaken")) { give(t, awaken()); return true; }
         if (a[1].equalsIgnoreCase("shard")) { give(t, shard()); return true; }
         if (a[1].equalsIgnoreCase("core")) { give(t, core()); return true; }
         try { give(t, card(Card.valueOf(a[1].toUpperCase()), false)); }
         catch (IllegalArgumentException e) { return false; }
         return true;
+    }
+
+    /* ---------- awakening and third abilities ---------- */
+    private ItemStack awaken() {
+        return item("Awaken Card", "awaken", new NamespacedKey(this, "part"), "awaken", "Right-click to awaken your upgraded card");
+    }
+
+    private boolean awakened(Player p) {
+        return p.getPersistentDataContainer().has(awakeKey, PersistentDataType.BYTE);
+    }
+
+    private ItemStack equippedItem(Player p) {
+        ItemStack it = card(equipped(p), upgraded(p));
+        if (awakened(p)) {
+            ItemMeta m = it.getItemMeta();
+            m.getPersistentDataContainer().set(awakeKey, PersistentDataType.BYTE, (byte) 1);
+            m.displayName(Component.text(equipped(p).title + " Card ★✦", NamedTextColor.LIGHT_PURPLE));
+            it.setItemMeta(m);
+        }
+        return it;
+    }
+
+    private void buff(Player p, int seconds, int level, PotionEffectType... types) {
+        for (PotionEffectType t : types) p.addPotionEffect(new PotionEffect(t, seconds * 20, level - 1));
+    }
+
+    private void repeat(Player p, int times, long ticks, Runnable r) {
+        new BukkitRunnable() {
+            int n = 0;
+            public void run() {
+                if (++n > times || !p.isOnline() || p.isDead()) { cancel(); return; }
+                r.run();
+            }
+        }.runTaskTimer(this, 0, ticks);
+    }
+
+    private void third(Player p) {
+        Card c = equipped(p);
+        if (c == null || !awakened(p)) { p.sendMessage("Awaken your card first."); return; }
+        String key = c.name() + "_3";
+        if (left(p, key) > 0) { p.sendMessage("Ready in " + left(p, key) + "s."); return; }
+        cool(p, key, 120);
+        p.playSound(p, Sound.BLOCK_BEACON_ACTIVATE, 1, 1);
+        switch (c) {
+            case ALCHEMIST -> buff(p, 10, 2, PotionEffectType.STRENGTH, PotionEffectType.SPEED, PotionEffectType.REGENERATION);
+            case VINDICATOR -> {
+                for (int i = 0; i < 3; i++) {
+                    Vindicator v = minion(p, Vindicator.class, p.getLocation().add(i - 1, 0, 1));
+                    repeat(p, 10, 20, () -> nearby(p, 16).stream().findFirst().ifPresent(v::setTarget));
+                    later(10, () -> { v.remove(); minions.remove(v); });
+                }
+            }
+            case REVIVE -> { buff(p, 6, 5, PotionEffectType.RESISTANCE); buff(p, 8, 3, PotionEffectType.REGENERATION); }
+            case NETHERITE -> buff(p, 10, 2, PotionEffectType.STRENGTH, PotionEffectType.RESISTANCE, PotionEffectType.FIRE_RESISTANCE);
+            case BARRIER -> repeat(p, 32, 5, () -> {
+                for (LivingEntity t : nearby(p, 5)) {
+                    Vector away = t.getLocation().toVector().subtract(p.getLocation().toVector()).setY(0);
+                    if (away.lengthSquared() > 0.01) t.setVelocity(away.normalize().multiply(0.8).setY(0.3));
+                }
+            });
+            case HASTE -> { buff(p, 10, 4, PotionEffectType.HASTE); buff(p, 10, 3, PotionEffectType.SPEED); }
+            case LIGHTNING -> repeat(p, 4, 40, () -> nearby(p, 10).forEach(t -> {
+                t.getWorld().strikeLightningEffect(t.getLocation());
+                t.damage(4);
+            }));
+            case COLLECTOR -> repeat(p, 32, 5, () -> {
+                for (Entity x : p.getNearbyEntities(15, 15, 15))
+                    if (x instanceof Item || x instanceof ExperienceOrb) x.teleport(p.getLocation());
+            });
+        }
     }
 
     /* ---------- Collector ---------- */
@@ -294,7 +374,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
-        for (String id : new String[]{"card_shard", "card_core", "card_upgrader"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
+        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
     }
 
     /* ---------- advancements: finish one to earn its card ---------- */
@@ -400,15 +480,23 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             mine.set(upKey, PersistentDataType.BYTE, (byte) 1);
             it.setAmount(it.getAmount() - 1);
             p.playSound(p, Sound.UI_TOAST_CHALLENGE_COMPLETE, 1, 1);
+        } else if ("awaken".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
+            e.setCancelled(true);
+            if (!upgraded(p) || awakened(p)) { p.sendMessage("Equip an upgraded card that isn't awakened."); return; }
+            mine.set(awakeKey, PersistentDataType.BYTE, (byte) 1);
+            it.setAmount(it.getAmount() - 1);
+            p.playSound(p, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.6f, 1.4f);
         } else if (data.has(cardKey, PersistentDataType.STRING)) {
             e.setCancelled(true);
             Card old = equipped(p);
-            boolean oldUp = upgraded(p);
+            ItemStack oldItem = old == null ? null : equippedItem(p);
             mine.set(cardKey, PersistentDataType.STRING, data.get(cardKey, PersistentDataType.STRING));
             if (data.has(upKey, PersistentDataType.BYTE)) mine.set(upKey, PersistentDataType.BYTE, (byte) 1);
             else mine.remove(upKey);
+            if (data.has(awakeKey, PersistentDataType.BYTE)) mine.set(awakeKey, PersistentDataType.BYTE, (byte) 1);
+            else mine.remove(awakeKey);
             it.setAmount(0);
-            if (old != null) give(p, card(old, oldUp));
+            if (oldItem != null) give(p, oldItem);
         } else rightClickAbility(e);
     }
 
@@ -429,7 +517,11 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     // Upgraded ability: offhand key (F). Sneak + F still swaps hands.
     @EventHandler public void onSwap(PlayerSwapHandItemsEvent e) {
         Player p = e.getPlayer();
-        if (p.isSneaking() || !upgraded(p) || equipped(p) == Card.ALCHEMIST) return;
+        if (p.isSneaking()) {
+            if (awakened(p)) { e.setCancelled(true); third(p); }
+            return;
+        }
+        if (!upgraded(p) || equipped(p) == Card.ALCHEMIST) return;
         e.setCancelled(true);
         use(p, true);
     }
@@ -438,9 +530,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player p = e.getEntity();
         Card c = equipped(p);
         if (c == null) return;
-        e.getDrops().add(card(c, upgraded(p)));
+        e.getDrops().add(equippedItem(p));
         p.getPersistentDataContainer().remove(cardKey);
         p.getPersistentDataContainer().remove(upKey);
+                p.getPersistentDataContainer().remove(awakeKey);
     }
 
     private void use(Player p, boolean ult) {
@@ -466,8 +559,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                     if (trap(p)) cool(p, key, c.cooldown); else p.sendMessage("No one within 8 blocks.");
                 } else {
                     Block look = p.getTargetBlockExact(30);
-                    if (look != null) { emptyChunk(look.getChunk()); cool(p, key, 120); }
-                    else p.sendMessage("Look at a block in the chunk you want to empty.");
+                    if (look != null) { pit(look); cool(p, key, 90); }
+                    else p.sendMessage("Look at a block to open a pit.");
                 }
             }
             case COLLECTOR -> {
@@ -730,22 +823,26 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (cages.contains(e.getFrom().getBlock().getRelative(0, -1, 0))) e.setCancelled(true);
     }
 
-    // Removes everything above bedrock, 8 layers per tick. Chests and other containers are left alone.
-    private void emptyChunk(Chunk chunk) {
-        World w = chunk.getWorld();
-        chunk.addPluginChunkTicket(this);
-        new BukkitRunnable() {
-            int y = w.getMaxHeight() - 1;
-            public void run() {
-                for (int n = 0; n < 8 && y >= w.getMinHeight(); n++, y--)
-                    for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
-                        Block b = chunk.getBlock(x, y, z);
-                        if (b.getType().isAir() || b.getType() == Material.BEDROCK
-                            || b.getType() == Material.END_PORTAL_FRAME || b.getState() instanceof TileState) continue;
-                        b.setType(Material.AIR, false);
-                    }
-                if (y < w.getMinHeight()) { chunk.removePluginChunkTicket(CardsPlugin.this); cancel(); }
-            }
-        }.runTaskTimer(this, 0, 1);
+    // Temporary 7x7 pit, 10 deep. Blocks return after 15 seconds.
+    private final List<List<org.bukkit.block.BlockState>> pits = new ArrayList<>();
+
+    private void pit(Block center) {
+        List<org.bukkit.block.BlockState> saved = new ArrayList<>();
+        for (int y = 0; y > -10; y--) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
+            Block b = center.getRelative(x, y, z);
+            if (b.getType().isAir() || b.getType() == Material.BEDROCK || b.getType() == Material.END_PORTAL_FRAME
+                    || b.getState() instanceof TileState) continue;
+            saved.add(b.getState());
+            b.setType(Material.AIR, false);
+        }
+        pits.add(saved);
+        later(15, () -> {
+            if (!pits.remove(saved)) return;
+            Location mid = center.getLocation().add(0.5, -4.5, 0.5);
+            for (Entity x : center.getWorld().getNearbyEntities(mid, 3.5, 5.5, 3.5))
+                if (x instanceof LivingEntity) { Location up = x.getLocation(); up.setY(center.getY() + 1); x.teleport(up); }
+            saved.forEach(st -> st.update(true, false));
+        });
     }
+
 }
