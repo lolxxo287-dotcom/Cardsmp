@@ -1,0 +1,8 @@
+name: CardMod
+version: '1.0'
+main: me.cards.CardsPlugin
+api-version: '1.21.11'
+commands:
+  card:
+    description: Card mod
+    usage: /card give <alchemist|vindicator|revive|netherite|barrier|upgrader> [player] | /card unequip
