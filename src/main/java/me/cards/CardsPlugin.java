@@ -46,12 +46,16 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         minionKey = new NamespacedKey(this, "owner");
         getServer().getPluginManager().registerEvents(this, this);
 
-        ShapedRecipe r = new ShapedRecipe(new NamespacedKey(this, "card_upgrader"), upgrader());
-        r.shape("GDG", "DED", "GDG");
-        r.setIngredient('G', Material.GOLD_INGOT);
-        r.setIngredient('D', Material.DIAMOND);
-        r.setIngredient('E', Material.EMERALD_BLOCK);
-        getServer().addRecipe(r);
+        ItemStack shard = shard(), core = core();
+        recipe("card_shard", shard, new String[]{" A ", "APA", " A "},
+            Map.of('A', new RecipeChoice.MaterialChoice(Material.AMETHYST_SHARD), 'P', new RecipeChoice.MaterialChoice(Material.PAPER)));
+        recipe("card_core", core, new String[]{"GRG", "RDR", "GRG"},
+            Map.of('G', new RecipeChoice.MaterialChoice(Material.GOLD_INGOT), 'R', new RecipeChoice.MaterialChoice(Material.REDSTONE_BLOCK),
+                   'D', new RecipeChoice.MaterialChoice(Material.DIAMOND_BLOCK)));
+        recipe("card_upgrader", upgrader(), new String[]{" S ", "SCS", " S "},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core)));
+        loadAdvancements();
+        getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
         // HUD above the XP bar
         getServer().getScheduler().runTaskTimer(this, () -> {
@@ -182,9 +186,93 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
         if (a[1].equalsIgnoreCase("upgrader")) { give(t, upgrader()); return true; }
+        if (a[1].equalsIgnoreCase("shard")) { give(t, shard()); return true; }
+        if (a[1].equalsIgnoreCase("core")) { give(t, core()); return true; }
         try { give(t, card(Card.valueOf(a[1].toUpperCase()), false)); }
         catch (IllegalArgumentException e) { return false; }
         return true;
+    }
+
+    /* ---------- crafting items ---------- */
+    private ItemStack part(String name, String id, String lore) {
+        ItemStack it = item(name, id, new NamespacedKey(this, "part"), id, lore);
+        ItemMeta m = it.getItemMeta();
+        m.setMaxStackSize(64);
+        it.setItemMeta(m);
+        return it;
+    }
+    private ItemStack shard() { return part("Card Shard", "shard", "Craft 4 around a Card Core"); }
+    private ItemStack core() { return part("Card Core", "core", "The heart of a Card Upgrader"); }
+
+    private void recipe(String id, ItemStack result, String[] shape, Map<Character, RecipeChoice> parts) {
+        NamespacedKey key = new NamespacedKey(this, id);
+        ShapedRecipe r = new ShapedRecipe(key, result);
+        r.shape(shape);
+        parts.forEach(r::setIngredient);
+        getServer().removeRecipe(key);
+        getServer().addRecipe(r);
+    }
+
+    // Stop our paper-based items being used up in normal recipes
+    @EventHandler public void onPrepare(org.bukkit.event.inventory.PrepareItemCraftEvent e) {
+        if (e.getRecipe() instanceof Keyed k && k.getKey().getNamespace().equals("cardmod")) return;
+        for (ItemStack it : e.getInventory().getMatrix())
+            if (it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().getKeys().stream()
+                    .anyMatch(k -> k.getNamespace().equals("cardmod"))) e.getInventory().setResult(null);
+    }
+
+    @EventHandler public void onDiscover(PlayerJoinEvent e) {
+        for (String id : new String[]{"card_shard", "card_core", "card_upgrader"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
+    }
+
+    /* ---------- advancements: finish one to earn its card ---------- */
+    private static final Map<Card, String> GOALS = Map.of(
+        Card.ALCHEMIST, "Drink 5 potions", Card.VINDICATOR, "Kill 3 vindicators", Card.REVIVE, "Use a Totem of Undying",
+        Card.NETHERITE, "Wear a full set of netherite armor", Card.BARRIER, "Defeat the Wither", Card.HASTE, "Mine 500 stone or deepslate",
+        Card.LIGHTNING, "Kill 20 creepers");
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private void advancement(String id, String parent, String model, String title, String text) {
+        NamespacedKey key = new NamespacedKey(this, id);
+        if (Bukkit.getAdvancement(key) != null) return;
+        String link = parent == null ? "\"background\":\"minecraft:gui/advancements/backgrounds/stone\"," : "";
+        String json = "{" + (parent == null ? "" : "\"parent\":\"cardmod:" + parent + "\",")
+            + "\"display\":{" + link + "\"icon\":{\"id\":\"minecraft:paper\",\"components\":{\"minecraft:item_model\":\"cards:" + model + "\"}},"
+            + "\"title\":\"" + title + "\",\"description\":\"" + text + "\"},"
+            + "\"criteria\":{\"got\":{\"trigger\":\"minecraft:impossible\"}}}";
+        Bukkit.getUnsafe().loadAdvancement(key, json);
+    }
+
+    private void loadAdvancements() {
+        advancement("root", null, "upgrader", "Card Collector", "Complete challenges to earn cards");
+        for (Card c : Card.values()) {
+            String id = c.name().toLowerCase();
+            advancement(id, "root", id, c.title + " Card", GOALS.get(c));
+        }
+    }
+
+    private boolean award(Player p, String id) {
+        var a = Bukkit.getAdvancement(new NamespacedKey(this, id));
+        if (a == null || p.getAdvancementProgress(a).isDone()) return false;
+        p.getAdvancementProgress(a).awardCriteria("got");
+        return true;
+    }
+
+    private void checkAdvancements(Player p) {
+        award(p, "root");
+        for (Card c : Card.values()) {
+            boolean done = switch (c) {
+                case ALCHEMIST -> p.getStatistic(Statistic.USE_ITEM, Material.POTION) >= 5;
+                case VINDICATOR -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.VINDICATOR) >= 3;
+                case REVIVE -> p.getStatistic(Statistic.USE_ITEM, Material.TOTEM_OF_UNDYING) >= 1;
+                case NETHERITE -> Arrays.stream(p.getInventory().getArmorContents())
+                    .filter(a -> a != null && a.getType().name().startsWith("NETHERITE_")).count() == 4;
+                case BARRIER -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.WITHER) >= 1;
+                case HASTE -> p.getStatistic(Statistic.MINE_BLOCK, Material.STONE) + p.getStatistic(Statistic.MINE_BLOCK, Material.DEEPSLATE) >= 500;
+                case LIGHTNING -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.CREEPER) >= 20;
+            };
+            if (done && award(p, c.name().toLowerCase())) give(p, card(c, false));
+        }
     }
 
     /* ---------- test dummy ---------- */
