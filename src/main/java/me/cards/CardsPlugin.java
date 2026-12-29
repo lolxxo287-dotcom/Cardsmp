@@ -26,7 +26,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     enum Card {
         ALCHEMIST("Alchemist", '\uE001', 0), VINDICATOR("Vindicator", '\uE002', 30),
-        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30), LIGHTNING("Lightning", '\uE007', 45), COLLECTOR("Collector", '\uE008', 30);
+        REVIVE("Revive", '\uE003', 60), NETHERITE("Netherite", '\uE004', 45), BARRIER("Barrier", '\uE005', 30), HASTE("Haste", '\uE006', 30), LIGHTNING("Lightning", '\uE007', 45), COLLECTOR("Collector", '\uE008', 30),
+        FROST("Frost", '\uE009', 30), INFERNO("Inferno", '\uE00A', 30), ENDER("Ender", '\uE00B', 30), WIND("Wind", '\uE00C', 30), GOLEM("Golem", '\uE00D', 30), VAMPIRE("Vampire", '\uE00E', 30), NINJA("Ninja", '\uE00F', 30), GRAVITY("Gravity", '\uE010', 30), MEDIC("Medic", '\uE011', 30), ARCHER("Archer", '\uE012', 30);
         final String title; final char icon; final int cooldown;
         Card(String t, char i, int c) { title = t; icon = i; cooldown = c; }
     }
@@ -267,11 +268,145 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 t.getWorld().strikeLightningEffect(t.getLocation());
                 t.damage(4);
             }));
+            default -> extra(p, c, 3);
             case COLLECTOR -> repeat(p, 32, 5, () -> {
                 for (Entity x : p.getNearbyEntities(15, 15, 15))
                     if (x instanceof Item || x instanceof ExperienceOrb) x.teleport(p.getLocation());
             });
         }
+    }
+
+    /* ---------- ten more cards ---------- */
+    private static final Map<Card, String> EXTRA = Map.of(
+        Card.FROST, "Kill 10 strays", Card.INFERNO, "Kill 15 blazes", Card.ENDER, "Kill 30 endermen",
+        Card.WIND, "Kill 5 breezes", Card.GOLEM, "Place 10 iron blocks", Card.VAMPIRE, "Kill 50 zombies",
+        Card.NINJA, "Sneak 1000 blocks", Card.GRAVITY, "Kill 5 shulkers", Card.MEDIC, "Eat 3 golden apples",
+        Card.ARCHER, "Shoot a bow 100 times");
+
+    private boolean earned(Player p, Card c) {
+        return switch (c) {
+            case FROST -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.STRAY) >= 10;
+            case INFERNO -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.BLAZE) >= 15;
+            case ENDER -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.ENDERMAN) >= 30;
+            case WIND -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.BREEZE) >= 5;
+            case GOLEM -> p.getStatistic(Statistic.USE_ITEM, Material.IRON_BLOCK) >= 10;
+            case VAMPIRE -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.ZOMBIE) >= 50;
+            case NINJA -> p.getStatistic(Statistic.CROUCH_ONE_CM) >= 100000;
+            case GRAVITY -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.SHULKER) >= 5;
+            case MEDIC -> p.getStatistic(Statistic.USE_ITEM, Material.GOLDEN_APPLE) >= 3;
+            case ARCHER -> p.getStatistic(Statistic.USE_ITEM, Material.BOW) >= 100;
+            default -> false;
+        };
+    }
+
+    private boolean hasFirst(Card c) {
+        return c != null && c != Card.ALCHEMIST && c != Card.REVIVE && c != Card.HASTE && c != Card.LIGHTNING;
+    }
+
+    private void heal(Player p, double amount) {
+        p.setHealth(Math.min(p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).getValue(), p.getHealth() + amount));
+    }
+
+    private boolean each(List<LivingEntity> targets, java.util.function.Consumer<LivingEntity> action) {
+        targets.forEach(action);
+        return !targets.isEmpty();
+    }
+
+    private void effect(LivingEntity t, PotionEffectType type, int seconds, int level) {
+        t.addPotionEffect(new PotionEffect(type, seconds * 20, level - 1));
+    }
+
+    private void arrow(Player p, Vector velocity) {
+        Arrow a = p.launchProjectile(Arrow.class, velocity);
+        a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+    }
+
+    private void volley(Player p, int count, double spread) {
+        Vector look = p.getLocation().getDirection();
+        Random r = new Random();
+        for (int i = 0; i < count; i++)
+            arrow(p, look.clone().add(new Vector(r.nextGaussian(), r.nextGaussian(), r.nextGaussian()).multiply(spread)).normalize().multiply(2.5));
+    }
+
+    // tier: 1 = right-click, 2 = upgraded (F), 3 = awakened (sneak + F)
+    private boolean extra(Player p, Card c, int tier) {
+        Vector look = p.getLocation().getDirection();
+        LivingEntity aim = p.getTargetEntity(12) instanceof LivingEntity l ? l : null;
+        switch (c) {
+            case FROST -> {
+                if (tier == 1) { if (aim == null) return false; effect(aim, PotionEffectType.SLOWNESS, 6, 3); aim.setFreezeTicks(200); }
+                else if (tier == 2) return each(nearby(p, 8), t -> { effect(t, PotionEffectType.SLOWNESS, 8, 3); t.setFreezeTicks(240); t.damage(4, p); });
+                else repeat(p, 8, 20, () -> each(nearby(p, 10), t -> { effect(t, PotionEffectType.SLOWNESS, 2, 6); t.setFreezeTicks(200); t.damage(2); }));
+            }
+            case INFERNO -> {
+                if (tier == 1) { if (aim == null) return false; aim.setFireTicks(120); }
+                else if (tier == 2) return each(nearby(p, 8), t -> { t.setFireTicks(160); t.damage(5, p); });
+                else { effect(p, PotionEffectType.FIRE_RESISTANCE, 10, 1); repeat(p, 10, 20, () -> each(nearby(p, 7), t -> { t.setFireTicks(60); t.damage(2); })); }
+            }
+            case ENDER -> {
+                if (tier < 3) {
+                    Block b = p.getTargetBlockExact(tier == 1 ? 16 : 40);
+                    if (b == null) return false;
+                    Location to = b.getLocation().add(0.5, 1, 0.5);
+                    to.setDirection(look);
+                    p.teleport(to);
+                    if (tier == 2) effect(p, PotionEffectType.RESISTANCE, 6, 2);
+                } else return each(nearby(p, 10), t -> {
+                    Location to = t.getLocation().add(0, 8, 0);
+                    if (to.getBlock().isPassable() && to.clone().add(0, 1, 0).getBlock().isPassable()) t.teleport(to);
+                });
+            }
+            case WIND -> {
+                if (tier == 1) p.setVelocity(look.clone().multiply(1.6).setY(0.4));
+                else if (tier == 2) return each(nearby(p, 7), t -> t.setVelocity(new Vector(0, 1.2, 0)));
+                else { effect(p, PotionEffectType.SPEED, 10, 3); effect(p, PotionEffectType.JUMP_BOOST, 10, 3); effect(p, PotionEffectType.SLOW_FALLING, 12, 1); }
+            }
+            case GOLEM -> {
+                if (tier == 1) effect(p, PotionEffectType.RESISTANCE, 8, 2);
+                else {
+                    for (int i = 0; i < (tier == 2 ? 1 : 3); i++) {
+                        IronGolem g = minion(p, IronGolem.class, p.getLocation().add(i, 0, 1));
+                        repeat(p, 12, 20, () -> { if (g.isValid()) nearby(p, 16).stream().findFirst().ifPresent(g::setTarget); });
+                        later(12, () -> { g.remove(); minions.remove(g); });
+                    }
+                }
+            }
+            case VAMPIRE -> {
+                if (tier == 1) { if (aim == null) return false; aim.damage(5, p); heal(p, 5); }
+                else if (tier == 2) return each(nearby(p, 7), t -> { t.damage(5, p); heal(p, 3); });
+                else repeat(p, 8, 20, () -> each(nearby(p, 8), t -> { t.damage(2); heal(p, 1); }));
+            }
+            case NINJA -> {
+                if (tier == 1) effect(p, PotionEffectType.INVISIBILITY, 8, 1);
+                else if (tier == 2) {
+                    if (aim == null) return false;
+                    Location behind = aim.getLocation().subtract(aim.getLocation().getDirection().setY(0).normalize());
+                    if (behind.getBlock().isPassable()) p.teleport(behind);
+                    aim.damage(8, p);
+                } else { effect(p, PotionEffectType.INVISIBILITY, 12, 1); effect(p, PotionEffectType.SPEED, 12, 3); effect(p, PotionEffectType.STRENGTH, 12, 2); }
+            }
+            case GRAVITY -> {
+                if (tier == 1) { if (aim == null) return false; effect(aim, PotionEffectType.LEVITATION, 6, 2); }
+                else if (tier == 2) return each(nearby(p, 10), t -> effect(t, PotionEffectType.LEVITATION, 6, 3));
+                else repeat(p, 32, 5, () -> each(nearby(p, 12), t ->
+                    t.setVelocity(p.getLocation().add(look.clone().multiply(4)).toVector().subtract(t.getLocation().toVector()).multiply(0.15))));
+            }
+            case MEDIC -> {
+                if (tier == 1) effect(p, PotionEffectType.REGENERATION, 8, 2);
+                else if (tier == 2) { heal(p, 20); effect(p, PotionEffectType.ABSORPTION, 20, 3); }
+                else repeat(p, 10, 20, () -> {
+                    heal(p, 2);
+                    for (Entity x : p.getNearbyEntities(8, 8, 8)) if (x instanceof Player o) effect(o, PotionEffectType.REGENERATION, 3, 3);
+                });
+            }
+            case ARCHER -> {
+                if (tier == 1) volley(p, 3, 0.05);
+                else if (tier == 2) volley(p, 15, 0.12);
+                else repeat(p, 16, 10, () -> volley(p, 4, 0.08));
+            }
+            default -> { return false; }
+        }
+        return true;
     }
 
     /* ---------- Collector ---------- */
@@ -282,7 +417,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (e.getHand() != EquipmentSlot.HAND) return;
         Player p = e.getPlayer();
         Card c = equipped(p);
-        if ((c == Card.VINDICATOR || c == Card.NETHERITE || c == Card.BARRIER || c == Card.COLLECTOR) && left(p, c.name()) == 0) use(p, false);
+        if (hasFirst(c) && left(p, c.name()) == 0) use(p, false);
     }
 
     private boolean steal(Player p) {
@@ -399,7 +534,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         advancement("root", null, "upgrader", "Card Collector", "Complete challenges to earn cards");
         for (Card c : Card.values()) {
             String id = c.name().toLowerCase();
-            advancement(id, "root", id, c.title + " Card", GOALS.get(c));
+            advancement(id, "root", id, c.title + " Card", GOALS.containsKey(c) ? GOALS.get(c) : EXTRA.get(c));
         }
     }
 
@@ -418,6 +553,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                     var a = Bukkit.getAdvancement(new NamespacedKey(this, o.name().toLowerCase()));
                     return a != null && p.getAdvancementProgress(a).isDone();
                 });
+                default -> earned(p, c);
                 case ALCHEMIST -> p.getStatistic(Statistic.USE_ITEM, Material.POTION) >= 5;
                 case VINDICATOR -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.VINDICATOR) >= 3;
                 case REVIVE -> p.getStatistic(Statistic.USE_ITEM, Material.TOTEM_OF_UNDYING) >= 1;
@@ -504,7 +640,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void rightClickAbility(PlayerInteractEvent e) {
         Player p = e.getPlayer();
         Card c = equipped(p);
-        if (c != Card.VINDICATOR && c != Card.NETHERITE && c != Card.BARRIER && c != Card.COLLECTOR) return;
+        if (!hasFirst(c)) return;
         if (e.getClickedBlock() != null && e.getClickedBlock().getType().isInteractable()) return;
         ItemStack it = e.getItem();
         if (it != null) {
@@ -562,6 +698,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                     if (look != null) { pit(look); cool(p, key, 90); }
                     else p.sendMessage("Look at a block to open a pit.");
                 }
+            }
+            default -> {
+                if (extra(p, c, ult ? 2 : 1)) cool(p, key, c.cooldown);
+                else p.sendMessage("No target in range.");
             }
             case COLLECTOR -> {
                 if (ult ? peek(p) : steal(p)) cool(p, key, c.cooldown);
