@@ -79,6 +79,20 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("dealer_ticket", ticket(), new String[]{"SPS", "PCP", "SPS"},
             Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core),
                    'P', new RecipeChoice.MaterialChoice(Material.PAPER)));
+        gadgetRecipe("card_compass", compass(), Material.COMPASS, Material.PAPER, shard);
+        gadgetRecipe("recharge_crystal", recharge(), null, Material.REDSTONE, shard);
+        gadgetRecipe("silencer", silencer(), null, Material.IRON_INGOT, shard);
+        recipe("soulbinder", soulbinder(), new String[]{"DSD", "NCN", "DSD"},
+            Map.of('D', new RecipeChoice.MaterialChoice(Material.DIAMOND_BLOCK), 'N', new RecipeChoice.MaterialChoice(Material.NETHERITE_INGOT),
+                   'S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core)));
+        gadgetRecipe("grapple", extraGadget("grapple"), null, Material.STRING, shard);
+        gadgetRecipe("cleanse", extraGadget("cleanse"), null, Material.GOLDEN_CARROT, shard);
+        gadgetRecipe("smoke", extraGadget("smoke"), null, Material.GUNPOWDER, shard);
+        gadgetRecipe("recall", extraGadget("recall"), null, Material.ENDER_PEARL, shard);
+        gadgetRecipe("feather", extraGadget("feather"), null, Material.FEATHER, shard);
+        gadgetRecipe("storm", extraGadget("storm"), null, Material.COPPER_INGOT, shard);
+        gadgetRecipe("guard", extraGadget("guard"), null, Material.OBSIDIAN, shard);
+        gadgetRecipe("mend", extraGadget("mend"), null, Material.GLISTERING_MELON_SLICE, shard);
         loadAdvancements();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
@@ -204,6 +218,23 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             s.sendMessage("Cards: " + String.join(", ", Arrays.stream(Card.values()).map(c -> c.title).toList()));
             return true;
         }
+        if (a.length == 2 && a[0].equalsIgnoreCase("build") && s instanceof Player p && p.isOp()) {
+            if (a[1].equalsIgnoreCase("shrine")) shrine(p);
+            else if (a[1].equalsIgnoreCase("arena")) arena(p);
+            else if (a[1].equalsIgnoreCase("undo")) undoBuild(p);
+            else return false;
+            return true;
+        }
+        if (a.length == 1 && a[0].equalsIgnoreCase("owners")) {
+            for (Card c : Card.values()) s.sendMessage(c.title + ": " + getConfig().getString("claimed." + c.name(), "unclaimed"));
+            return true;
+        }
+        if (a.length == 2 && a[0].equalsIgnoreCase("reset") && s.isOp()) {
+            for (Card c : Card.values()) if (a[1].equalsIgnoreCase("all") || a[1].equalsIgnoreCase(c.name())) getConfig().set("claimed." + c.name(), null);
+            saveConfig();
+            s.sendMessage("Claim reset.");
+            return true;
+        }
         if (a.length == 1 && a[0].equalsIgnoreCase("menu") && s instanceof Player p) { openMenu(p); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("recycle") && s instanceof Player p) { recycle(p); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("boss") && s instanceof Player p && p.isOp()) { boss(p.getLocation()); return true; }
@@ -217,14 +248,14 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a.length >= 1 && a[0].equalsIgnoreCase("awaken") && s.isOp()) {
             Player t = a.length > 1 ? getServer().getPlayer(a[1]) : (s instanceof Player p ? p : null);
             if (t == null) return false;
-            for (Card c : Card.values()) give(t, awakenedItem(c));
+            for (Card c : Card.values()) if (claim(c, t)) give(t, awakenedItem(c));
             give(t, dual());
             return true;
         }
         if (a.length >= 1 && a[0].equalsIgnoreCase("giveall") && s.isOp()) {
             Player t = a.length > 1 ? getServer().getPlayer(a[1]) : (s instanceof Player p ? p : null);
             if (t == null) return false;
-            for (Card c : Card.values()) give(t, card(c, false));
+            for (Card c : Card.values()) if (claim(c, t)) give(t, card(c, false));
             give(t, upgrader());
             give(t, awaken());
             give(t, dual());
@@ -242,14 +273,23 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
         if (a[1].equalsIgnoreCase("upgrader")) { give(t, upgrader()); return true; }
-        if (a[1].equalsIgnoreCase("pack")) { give(t, pack()); return true; }
+        if (a[1].equalsIgnoreCase("compass")) { give(t, compass()); return true; }
+        if (a[1].equalsIgnoreCase("recharge")) { give(t, recharge()); return true; }
+        if (a[1].equalsIgnoreCase("soulbinder")) { give(t, soulbinder()); return true; }
+        if (a[1].equalsIgnoreCase("silencer")) { give(t, silencer()); return true; }
+        ItemStack extra = extraGadget(a[1].toLowerCase());
+        if (extra != null) { give(t, extra); return true; }
         if (a[1].equalsIgnoreCase("ticket")) { give(t, ticket()); return true; }
         if (a[1].equalsIgnoreCase("dual")) { give(t, dual()); return true; }
         if (a[1].equalsIgnoreCase("workbench")) { give(t, workbench()); return true; }
         if (a[1].equalsIgnoreCase("awaken")) { give(t, awaken()); return true; }
         if (a[1].equalsIgnoreCase("shard")) { give(t, shard()); return true; }
         if (a[1].equalsIgnoreCase("core")) { give(t, core()); return true; }
-        try { give(t, card(Card.valueOf(a[1].toUpperCase()), false)); }
+        try {
+            Card c = Card.valueOf(a[1].toUpperCase());
+            if (claim(c, t)) give(t, card(c, false));
+            else s.sendMessage(c.title + " already belongs to " + getConfig().getString("claimed." + c.name()) + ".");
+        }
         catch (IllegalArgumentException e) { return false; }
         return true;
     }
@@ -292,6 +332,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void third(Player p) {
         Card c = equipped(p);
         if (c == null || !awakened(p)) { p.sendMessage("Awaken your card first."); return; }
+        if (silenced(p)) return;
         String key = c.name() + "_3";
         if (left(p, key) > 0) { p.sendMessage("Ready in " + left(p, key) + "s."); return; }
         cool(p, key, 120);
@@ -547,8 +588,187 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
     @EventHandler public void onMenuClose(org.bukkit.event.inventory.InventoryCloseEvent e) { menus.remove(e.getInventory()); }
 
-    /* ---------- packs and recycling ---------- */
-    private ItemStack pack() { return part("Card Pack", "pack", "Right-click for a random card"); }
+    /* ---------- one of each card ---------- */
+    private boolean claim(Card c, Player p) {
+        String path = "claimed." + c.name();
+        if (getConfig().contains(path)) return false;
+        getConfig().set(path, p.getName());
+        saveConfig();
+        Bukkit.broadcast(Component.text(p.getName() + " has claimed the only " + c.title + " Card!", NamedTextColor.GOLD));
+        return true;
+    }
+
+    // Dropped cards never despawn or burn, since they can't be replaced
+    @EventHandler public void onCardDrop(ItemSpawnEvent e) {
+        ItemStack it = e.getEntity().getItemStack();
+        if (it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(cardKey, PersistentDataType.STRING)) {
+            e.getEntity().setUnlimitedLifetime(true);
+            e.getEntity().setInvulnerable(true);
+        }
+    }
+
+    /* ---------- gadgets ---------- */
+    private static final Set<String> GADGETS = Set.of("compass", "recharge", "soulbinder", "silencer", "grapple", "cleanse", "smoke", "recall", "mend", "feather", "storm", "guard");
+    private final Map<UUID, Long> silence = new HashMap<>();
+
+    private ItemStack compass() { return part("Card Compass", "compass", "Finds the nearest card holder"); }
+    private ItemStack recharge() { return part("Recharge Crystal", "recharge", "Resets your cooldowns"); }
+    private ItemStack soulbinder() { return part("Soulbinder", "soulbinder", "Keeps your equipped cards for your next 2 deaths"); }
+    private ItemStack silencer() { return part("Silencer", "silencer", "Look at a player: blocks their abilities for 10s"); }
+
+    private ItemStack extraGadget(String id) {
+        return switch (id) {
+            case "grapple" -> part("Grappling Hook", id, "Pulls you to the block you look at");
+            case "cleanse" -> part("Cleanse Charm", id, "Removes bad effects and silence");
+            case "smoke" -> part("Smoke Bomb", id, "Blinds those nearby and hides you");
+            case "recall" -> part("Recall Stone", id, "Teleports you to your spawn point");
+            case "mend" -> part("Healing Totem", id, "Heals you and nearby players");
+            case "feather" -> part("Rocket Feather", id, "Launches you high without fall damage");
+            case "storm" -> part("Storm Bottle", id, "Calls lightning where you look");
+            case "guard" -> part("Guard Charm", id, "Damage resistance for 10s");
+            default -> null;
+        };
+    }
+
+    // A plus shape of one material around a Card Shard, or shards around a centre item
+    private void gadgetRecipe(String id, ItemStack result, Material centre, Material around, ItemStack shard) {
+        RecipeChoice exact = new RecipeChoice.ExactChoice(shard);
+        recipe(id, result, new String[]{" A ", "ABA", " A "},
+            Map.of('A', centre == null ? new RecipeChoice.MaterialChoice(around) : exact,
+                   'B', centre == null ? exact : new RecipeChoice.MaterialChoice(centre)));
+    }
+
+    private boolean silenced(Player p) {
+        if (silence.getOrDefault(p.getUniqueId(), 0L) <= System.currentTimeMillis()) return false;
+        p.sendMessage("Your cards are silenced.");
+        return true;
+    }
+
+    private void gadget(Player p, ItemStack it, String id) {
+        switch (id) {
+            case "compass" -> {
+                var found = p.getWorld().getPlayers().stream().filter(o -> !o.equals(p) && equipped(o) != null)
+                    .min(Comparator.comparingDouble((Player o) -> o.getLocation().distanceSquared(p.getLocation())));
+                if (found.isEmpty()) { p.sendMessage("No card holders in this world."); return; }
+                Location to = found.get().getLocation();
+                p.sendMessage(found.get().getName() + " holds " + equipped(found.get()).title + ": " + (int) to.distance(p.getLocation())
+                    + " blocks away at x " + to.getBlockX() + ", z " + to.getBlockZ());
+                return; // the compass is not used up
+            }
+            case "recharge" -> cooldowns.keySet().removeIf(k -> k.startsWith(p.getUniqueId().toString()));
+            case "soulbinder" -> {
+                NamespacedKey bound = new NamespacedKey(this, "bound_uses");
+                if (p.getPersistentDataContainer().getOrDefault(bound, PersistentDataType.INTEGER, 0) > 0) { p.sendMessage("You are already bound."); return; }
+                p.getPersistentDataContainer().set(bound, PersistentDataType.INTEGER, 2);
+            }
+            case "grapple" -> {
+                String key = p.getUniqueId() + "grapple";
+                Block b = p.getTargetBlockExact(30);
+                if (b == null || cooldowns.getOrDefault(key, 0L) > System.currentTimeMillis()) return;
+                cooldowns.put(key, System.currentTimeMillis() + 8000);
+                p.setVelocity(toward(p.getLocation(), b.getLocation().add(0.5, 2, 0.5), 1.8));
+                p.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 120, 0));
+                return; // reusable
+            }
+            case "cleanse" -> {
+                for (PotionEffectType t : new PotionEffectType[]{PotionEffectType.POISON, PotionEffectType.WITHER, PotionEffectType.SLOWNESS,
+                        PotionEffectType.BLINDNESS, PotionEffectType.DARKNESS, PotionEffectType.WEAKNESS, PotionEffectType.LEVITATION,
+                        PotionEffectType.MINING_FATIGUE}) p.removePotionEffect(t);
+                p.setFireTicks(0);
+                silence.remove(p.getUniqueId());
+            }
+            case "smoke" -> {
+                nearby(p, 6).forEach(t -> effect(t, PotionEffectType.BLINDNESS, 6, 1));
+                effect(p, PotionEffectType.INVISIBILITY, 6, 1);
+                p.getWorld().spawnParticle(Particle.LARGE_SMOKE, p.getLocation().add(0, 1, 0), 200, 2, 1, 2, 0.02);
+            }
+            case "recall" -> {
+                Location home = p.getRespawnLocation();
+                p.teleport(home != null ? home : getServer().getWorlds().get(0).getSpawnLocation());
+            }
+            case "feather" -> {
+                p.setVelocity(new Vector(0, 1.8, 0));
+                effect(p, PotionEffectType.SLOW_FALLING, 10, 1);
+            }
+            case "storm" -> {
+                Block b = p.getTargetBlockExact(30);
+                if (b == null) { p.sendMessage("Look at a block within 30 blocks."); return; }
+                Location at = b.getLocation().add(0.5, 1, 0.5);
+                b.getWorld().strikeLightningEffect(at);
+                for (Entity x : b.getWorld().getNearbyEntities(at, 3, 3, 3))
+                    if (x instanceof LivingEntity le && !x.equals(p)) le.damage(8, p);
+            }
+            case "guard" -> effect(p, PotionEffectType.RESISTANCE, 10, 2);
+            case "mend" -> {
+                effect(p, PotionEffectType.REGENERATION, 8, 3);
+                for (Entity x : p.getNearbyEntities(6, 6, 6)) if (x instanceof Player o) effect(o, PotionEffectType.REGENERATION, 8, 2);
+            }
+            case "silencer" -> {
+                if (!(p.getTargetEntity(8) instanceof Player t)) { p.sendMessage("Look at a player within 8 blocks."); return; }
+                silence.put(t.getUniqueId(), System.currentTimeMillis() + 10_000);
+                t.sendMessage("Your cards are silenced for 10s.");
+            }
+            default -> { return; }
+        }
+        it.setAmount(it.getAmount() - 1);
+        p.playSound(p, Sound.BLOCK_BEACON_POWER_SELECT, 1, 1.5f);
+    }
+
+    /* ---------- builds ---------- */
+    private final Deque<List<org.bukkit.block.BlockState>> builds = new ArrayDeque<>();
+
+    private void set(Block b, Material m) {
+        if (b.getType() == Material.BEDROCK || b.getState() instanceof TileState) return;
+        builds.peek().add(b.getState());
+        b.setType(m, false);
+    }
+
+    private Block ahead(Player p, int distance) {
+        return p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(distance)).getBlock();
+    }
+
+    private void shrine(Player p) {
+        builds.push(new ArrayList<>());
+        Block mid = ahead(p, 8);
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
+            boolean edge = Math.abs(x) == 4 || Math.abs(z) == 4;
+            set(mid.getRelative(x, -1, z), edge ? Material.PURPUR_BLOCK : Material.POLISHED_BLACKSTONE_BRICKS);
+            for (int y = 0; y <= 5; y++) set(mid.getRelative(x, y, z), Material.AIR);
+        }
+        for (int x : new int[]{-4, 4}) for (int z : new int[]{-4, 4}) {
+            for (int y = 0; y < 4; y++) set(mid.getRelative(x, y, z), Material.PURPUR_PILLAR);
+            set(mid.getRelative(x, 4, z), Material.SEA_LANTERN);
+        }
+        set(mid, Material.CARTOGRAPHY_TABLE);
+        mid.getChunk().getPersistentDataContainer().set(spot(mid), PersistentDataType.BYTE, (byte) 1);
+        p.sendMessage("Card Shrine built. /card build undo removes it.");
+    }
+
+    private void arena(Player p) {
+        builds.push(new ArrayList<>());
+        Block mid = ahead(p, 16);
+        for (int x = -12; x <= 12; x++) for (int z = -12; z <= 12; z++) {
+            double d = Math.sqrt(x * x + z * z);
+            if (d > 12.5) continue;
+            set(mid.getRelative(x, -1, z), d < 2 ? Material.CRYING_OBSIDIAN : Material.DEEPSLATE_TILES);
+            for (int y = 0; y <= 6; y++) set(mid.getRelative(x, y, z), Material.AIR);
+            boolean gate = Math.abs(x) <= 1;
+            if (d > 11.5 && !gate) {
+                for (int y = 0; y < 3; y++) set(mid.getRelative(x, y, z), Material.DEEPSLATE_BRICKS);
+                if ((x + z) % 5 == 0) set(mid.getRelative(x, 3, z), Material.SOUL_LANTERN);
+            }
+        }
+        p.sendMessage("Dealer Arena built. Use a Dealer Ticket inside to fight.");
+    }
+
+    private void undoBuild(Player p) {
+        List<org.bukkit.block.BlockState> last = builds.poll();
+        if (last == null) { p.sendMessage("Nothing to undo since the last restart."); return; }
+        for (int i = last.size() - 1; i >= 0; i--) last.get(i).update(true, false);
+        p.sendMessage("Build removed.");
+    }
+
+    /* ---------- recycling ---------- */
     private ItemStack ticket() { return part("Dealer Ticket", "ticket", "Right-click to summon The Dealer"); }
 
     private void recycle(Player p) {
@@ -562,13 +782,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         ItemStack shards = shard();
         shards.setAmount(up ? 4 : 2);
         give(p, shards);
-    }
-
-    @EventHandler public void onPackDrop(EntityDeathEvent e) {
-        if (e.getEntity() instanceof Monster m && m.getKiller() != null
-                && !m.getPersistentDataContainer().has(minionKey, PersistentDataType.STRING)
-                && !m.getScoreboardTags().contains("card_dummy") && !m.getScoreboardTags().contains("card_boss")
-                && new Random().nextInt(100) < 2) e.getDrops().add(pack());
     }
 
     /* ---------- boss: The Dealer ---------- */
@@ -609,9 +822,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     @EventHandler public void onBossDeath(EntityDeathEvent e) {
         if (!e.getEntity().getScoreboardTags().contains("card_boss")) return;
-        ItemStack packs = pack();
-        packs.setAmount(3);
-        e.getDrops().add(packs);
+        ItemStack cores = core();
+        cores.setAmount(3);
+        e.getDrops().add(cores);
         e.setDroppedExp(500);
     }
 
@@ -1094,7 +1307,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
-        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card", "dealer_ticket"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
+        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card", "dealer_ticket", "card_compass", "recharge_crystal", "silencer", "soulbinder", "grapple", "cleanse", "smoke", "recall", "mend", "feather", "storm", "guard"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
     }
 
     /* ---------- advancements: finish one to earn its card ---------- */
@@ -1154,7 +1367,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 case HASTE -> p.getStatistic(Statistic.MINE_BLOCK, Material.STONE) + p.getStatistic(Statistic.MINE_BLOCK, Material.DEEPSLATE) >= 500;
                 case LIGHTNING -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.CREEPER) >= 20;
             };
-            if (done && award(p, c.name().toLowerCase())) give(p, card(c, false));
+            if (done) {
+                award(p, c.name().toLowerCase());
+                if (claim(c, p)) give(p, card(c, false));
+            }
         }
     }
 
@@ -1214,17 +1430,13 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             mine.set(awakeKey, PersistentDataType.BYTE, (byte) 1);
             it.setAmount(it.getAmount() - 1);
             p.playSound(p, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.6f, 1.4f);
-        } else if ("pack".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
-            e.setCancelled(true);
-            it.setAmount(it.getAmount() - 1);
-            Card won = Card.values()[new Random().nextInt(Card.values().length)];
-            give(p, card(won, false));
-            p.sendMessage("You pulled the " + won.title + " Card!");
-            p.playSound(p, Sound.ENTITY_PLAYER_LEVELUP, 1, 1.5f);
         } else if ("ticket".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
             e.setCancelled(true);
             it.setAmount(it.getAmount() - 1);
             boss(p.getLocation());
+        } else if (GADGETS.contains(data.getOrDefault(new NamespacedKey(this, "part"), PersistentDataType.STRING, ""))) {
+            e.setCancelled(true);
+            gadget(p, it, data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING));
         } else if ("dual".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
             e.setCancelled(true);
             if (mine.has(dualKey, PersistentDataType.BYTE)) { p.sendMessage("You already have two card slots."); return; }
@@ -1286,6 +1498,13 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player p = e.getEntity();
         Card c = equipped(p);
         if (c == null) return;
+        NamespacedKey bound = new NamespacedKey(this, "bound_uses");
+        int saves = p.getPersistentDataContainer().getOrDefault(bound, PersistentDataType.INTEGER, 0);
+        if (saves > 0) {
+            p.getPersistentDataContainer().set(bound, PersistentDataType.INTEGER, saves - 1);
+            p.sendMessage("Your Soulbinder kept your cards. Saves left: " + (saves - 1));
+            return;
+        }
         e.getDrops().add(equippedItem(p));
         if (other(p) != null) e.getDrops().add(other(p));
         if (p.getPersistentDataContainer().has(dualKey, PersistentDataType.BYTE)) e.getDrops().add(dual());
@@ -1300,6 +1519,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void use(Player p, boolean ult) {
         Card c = ult && second(p) != null ? second(p) : equipped(p);
         if (c == null) { p.sendMessage("Equip a card first: hold it and right-click."); return; }
+        if (silenced(p)) return;
         if (ult && !upgraded(p)) { p.sendMessage("Upgrade this card first."); return; }
         String key = c.name() + (ult ? "_UP" : "");
         if (left(p, key) > 0) { p.sendMessage("Ready in " + left(p, key) + "s."); return; }
