@@ -1,4 +1,4 @@
-\name: CardMod
+name: CardMod
 version: '1.0'
 main: me.cards.CardsPlugin
 api-version: '1.21.11'
