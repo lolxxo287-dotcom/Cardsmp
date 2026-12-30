@@ -76,6 +76,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("dual_card", dual(), new String[]{"DCD", "S S", "DCD"},
             Map.of('D', new RecipeChoice.MaterialChoice(Material.DIAMOND), 'C', new RecipeChoice.ExactChoice(core),
                    'S', new RecipeChoice.ExactChoice(shard)));
+        recipe("dealer_ticket", ticket(), new String[]{"SPS", "PCP", "SPS"},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core),
+                   'P', new RecipeChoice.MaterialChoice(Material.PAPER)));
         loadAdvancements();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
@@ -84,6 +87,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             for (Player p : getServer().getOnlinePlayers()) {
                 Card c = equipped(p);
                 if (c == null) continue;
+                if (awakened(p)) p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 4, 0.4, 0.6, 0.4, 0.01);
                 if (has(p, Card.HASTE)) p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 40, 1));
                 long left = left(p, c.name());
                 long ult = left(p, (second(p) != null ? second(p) : c).name() + "_UP");
@@ -107,6 +111,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     @Override public void onDisable() {
         new ArrayList<>(loot.keySet()).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
+        bosses.forEach((b, bar) -> { bar.removeAll(); b.remove(); });
+        new ArrayList<>(menus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(benches).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         minions.forEach(Entity::remove);
         pits.forEach(l -> l.forEach(st -> st.update(true, false)));
@@ -198,6 +204,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             s.sendMessage("Cards: " + String.join(", ", Arrays.stream(Card.values()).map(c -> c.title).toList()));
             return true;
         }
+        if (a.length == 1 && a[0].equalsIgnoreCase("menu") && s instanceof Player p) { openMenu(p); return true; }
+        if (a.length == 1 && a[0].equalsIgnoreCase("recycle") && s instanceof Player p) { recycle(p); return true; }
+        if (a.length == 1 && a[0].equalsIgnoreCase("boss") && s instanceof Player p && p.isOp()) { boss(p.getLocation()); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("tasks") && s instanceof Player p) {
             Card c = equipped(p);
             if (c == null) p.sendMessage("Equip a card first.");
@@ -233,6 +242,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
         if (a[1].equalsIgnoreCase("upgrader")) { give(t, upgrader()); return true; }
+        if (a[1].equalsIgnoreCase("pack")) { give(t, pack()); return true; }
+        if (a[1].equalsIgnoreCase("ticket")) { give(t, ticket()); return true; }
         if (a[1].equalsIgnoreCase("dual")) { give(t, dual()); return true; }
         if (a[1].equalsIgnoreCase("workbench")) { give(t, workbench()); return true; }
         if (a[1].equalsIgnoreCase("awaken")) { give(t, awaken()); return true; }
@@ -506,6 +517,102 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             default -> { return last(p, c, tier, aim); }
         }
         return true;
+    }
+
+    /* ---------- card menu ---------- */
+    private final Set<Inventory> menus = new HashSet<>();
+
+    private void openMenu(Player p) {
+        Inventory inv = Bukkit.createInventory(null, 54, Component.text("Card Collection"));
+        for (Card c : Card.values()) {
+            var a = Bukkit.getAdvancement(new NamespacedKey(this, c.name().toLowerCase()));
+            boolean done = a != null && p.getAdvancementProgress(a).isDone();
+            ItemStack it = card(c, false);
+            ItemMeta m = it.getItemMeta();
+            String goal = Bukkit.getAdvancement(new NamespacedKey(this, "task_" + c.name().toLowerCase())) == null ? "" : TASKS.get(c).text();
+            m.lore(List.of(Component.text(done ? "UNLOCKED" : "LOCKED", done ? NamedTextColor.GREEN : NamedTextColor.RED),
+                Component.text("Mastery: " + goal, NamedTextColor.GRAY)));
+            it.setItemMeta(m);
+            inv.addItem(it);
+        }
+        menus.add(inv);
+        p.openInventory(inv);
+    }
+
+    @EventHandler public void onMenuClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+        if (menus.contains(e.getView().getTopInventory())) e.setCancelled(true);
+    }
+    @EventHandler public void onMenuDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
+        if (menus.contains(e.getView().getTopInventory())) e.setCancelled(true);
+    }
+    @EventHandler public void onMenuClose(org.bukkit.event.inventory.InventoryCloseEvent e) { menus.remove(e.getInventory()); }
+
+    /* ---------- packs and recycling ---------- */
+    private ItemStack pack() { return part("Card Pack", "pack", "Right-click for a random card"); }
+    private ItemStack ticket() { return part("Dealer Ticket", "ticket", "Right-click to summon The Dealer"); }
+
+    private void recycle(Player p) {
+        ItemStack it = p.getInventory().getItemInMainHand();
+        if (!it.hasItemMeta() || !it.getItemMeta().getPersistentDataContainer().has(cardKey, PersistentDataType.STRING)) {
+            p.sendMessage("Hold the card you want to recycle.");
+            return;
+        }
+        boolean up = it.getItemMeta().getPersistentDataContainer().has(upKey, PersistentDataType.BYTE);
+        p.getInventory().setItemInMainHand(null);
+        ItemStack shards = shard();
+        shards.setAmount(up ? 4 : 2);
+        give(p, shards);
+    }
+
+    @EventHandler public void onPackDrop(EntityDeathEvent e) {
+        if (e.getEntity() instanceof Monster m && m.getKiller() != null
+                && !m.getPersistentDataContainer().has(minionKey, PersistentDataType.STRING)
+                && !m.getScoreboardTags().contains("card_dummy") && !m.getScoreboardTags().contains("card_boss")
+                && new Random().nextInt(100) < 2) e.getDrops().add(pack());
+    }
+
+    /* ---------- boss: The Dealer ---------- */
+    private final Map<WitherSkeleton, org.bukkit.boss.BossBar> bosses = new HashMap<>();
+
+    private void boss(Location at) {
+        WitherSkeleton b = at.getWorld().spawn(at.clone().add(3, 0, 3), WitherSkeleton.class, x -> {
+            x.addScoreboardTag("card_boss");
+            x.setPersistent(false);
+            x.customName(Component.text("The Dealer", NamedTextColor.DARK_PURPLE));
+            x.setCustomNameVisible(true);
+            var hp = x.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+            hp.setBaseValue(300);
+            x.setHealth(300);
+        });
+        var bar = Bukkit.createBossBar("The Dealer", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SOLID);
+        bosses.put(b, bar);
+        new BukkitRunnable() {
+            int ticks = 0;
+            public void run() {
+                if (!b.isValid() || b.isDead()) { bar.removeAll(); bosses.remove(b); cancel(); return; }
+                bar.setProgress(Math.max(0, Math.min(1, b.getHealth() / 300)));
+                bar.removeAll();
+                List<Player> close = b.getWorld().getPlayers().stream().filter(o -> o.getLocation().distanceSquared(b.getLocation()) < 900).toList();
+                close.forEach(bar::addPlayer);
+                if (++ticks % 8 != 0) return;
+                for (Player o : close) {
+                    if (o.getGameMode() == GameMode.CREATIVE || o.getGameMode() == GameMode.SPECTATOR) continue;
+                    switch (new Random().nextInt(3)) {
+                        case 0 -> { o.getWorld().strikeLightningEffect(o.getLocation()); o.damage(6, b); }
+                        case 1 -> o.setVelocity(new Vector(0, 1.1, 0));
+                        default -> o.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 120, 1));
+                    }
+                }
+            }
+        }.runTaskTimer(this, 0, 20);
+    }
+
+    @EventHandler public void onBossDeath(EntityDeathEvent e) {
+        if (!e.getEntity().getScoreboardTags().contains("card_boss")) return;
+        ItemStack packs = pack();
+        packs.setAmount(3);
+        e.getDrops().add(packs);
+        e.setDroppedExp(500);
     }
 
     /* ---------- cards 34-35 ---------- */
@@ -987,7 +1094,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
-        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
+        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card", "dealer_ticket"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
     }
 
     /* ---------- advancements: finish one to earn its card ---------- */
@@ -1107,6 +1214,17 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             mine.set(awakeKey, PersistentDataType.BYTE, (byte) 1);
             it.setAmount(it.getAmount() - 1);
             p.playSound(p, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.6f, 1.4f);
+        } else if ("pack".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
+            e.setCancelled(true);
+            it.setAmount(it.getAmount() - 1);
+            Card won = Card.values()[new Random().nextInt(Card.values().length)];
+            give(p, card(won, false));
+            p.sendMessage("You pulled the " + won.title + " Card!");
+            p.playSound(p, Sound.ENTITY_PLAYER_LEVELUP, 1, 1.5f);
+        } else if ("ticket".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
+            e.setCancelled(true);
+            it.setAmount(it.getAmount() - 1);
+            boss(p.getLocation());
         } else if ("dual".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
             e.setCancelled(true);
             if (mine.has(dualKey, PersistentDataType.BYTE)) { p.sendMessage("You already have two card slots."); return; }
