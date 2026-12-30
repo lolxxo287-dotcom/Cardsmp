@@ -1,8 +1,8 @@
-name: CardMod
+\name: CardMod
 version: '1.0'
 main: me.cards.CardsPlugin
 api-version: '1.21.11'
 commands:
   card:
     description: Card mod
-    usage: "/card give <name> [player] | list | giveall | awaken | swap | tasks | menu | recycle | boss | owners | duel <player> | accept | joker | charm | build <shrine|arena|undo> | reset <card|all> | use | ult | third | dummy [remove] | unequip"
+    usage: "/card give <name> [player] | list | giveall | awaken | swap | tasks | menu | recycle | boss | owners | abilities [card] | duel <player> | accept | joker | charm | build <shrine|arena|undo> | reset <card|all> | use | ult | third | dummy [remove] | unequip"
