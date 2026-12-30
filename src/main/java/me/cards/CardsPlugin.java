@@ -30,7 +30,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         FROST("Frost", '\uE009', 30), INFERNO("Inferno", '\uE00A', 30), ENDER("Ender", '\uE00B', 30), WIND("Wind", '\uE00C', 30), GOLEM("Golem", '\uE00D', 30), VAMPIRE("Vampire", '\uE00E', 30), NINJA("Ninja", '\uE00F', 30), GRAVITY("Gravity", '\uE010', 30), MEDIC("Medic", '\uE011', 30), ARCHER("Archer", '\uE012', 30),
         WARDEN("Warden", '\uE013', 30), AQUA("Aqua", '\uE014', 30), VENOM("Venom", '\uE015', 30), NATURE("Nature", '\uE016', 30), TIME("Time", '\uE017', 30),
         THORN("Thorn", '\uE018', 30), MAGNET("Magnet", '\uE019', 30), COMET("Comet", '\uE01A', 30), ANGEL("Angel", '\uE01B', 30), SHADOW("Shadow", '\uE01C', 30),
-        QUAKE("Quake", '\uE01D', 30), TITAN("Titan", '\uE01E', 30), PHOENIX("Phoenix", '\uE01F', 30), KRAKEN("Kraken", '\uE020', 30), SAMURAI("Samurai", '\uE021', 30);
+        QUAKE("Quake", '\uE01D', 30), TITAN("Titan", '\uE01E', 30), PHOENIX("Phoenix", '\uE01F', 30), KRAKEN("Kraken", '\uE020', 30), SAMURAI("Samurai", '\uE021', 30),
+        WOLF("Wolf", '\uE022', 30), BEE("Bee", '\uE023', 30);
         final String title; final char icon; final int cooldown;
         Card(String t, char i, int c) { title = t; icon = i; cooldown = c; }
     }
@@ -161,6 +162,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     private void cool(Player p, String key, int seconds) {
         cooldowns.put(p.getUniqueId() + key, System.currentTimeMillis() + seconds * 1000L);
+        if (equipped(p) != null) progress(p, equipped(p), Kind.USE);
     }
 
     private void later(int seconds, Runnable r) {
@@ -194,6 +196,12 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a.length == 1 && a[0].equalsIgnoreCase("ult") && s instanceof Player p) { use(p, true); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("list")) {
             s.sendMessage("Cards: " + String.join(", ", Arrays.stream(Card.values()).map(c -> c.title).toList()));
+            return true;
+        }
+        if (a.length == 1 && a[0].equalsIgnoreCase("tasks") && s instanceof Player p) {
+            Card c = equipped(p);
+            if (c == null) p.sendMessage("Equip a card first.");
+            else p.sendMessage(TASKS.get(c).text() + ": " + p.getPersistentDataContainer().getOrDefault(taskKey(c), PersistentDataType.INTEGER, 0) + "/" + TASKS.get(c).goal());
             return true;
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("swap") && s instanceof Player p) { swapSlots(p); return true; }
@@ -500,6 +508,126 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
+    /* ---------- cards 34-35 ---------- */
+    private boolean eighthSet(Player p, Card c) {
+        return switch (c) {
+            case WOLF -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.SKELETON) >= 30;
+            case BEE -> p.getStatistic(Statistic.USE_ITEM, Material.HONEY_BOTTLE) >= 10;
+            default -> false;
+        };
+    }
+
+    private boolean pets(Player p, Card c, int tier) {
+        if (c != Card.WOLF && c != Card.BEE) return false;
+        int count = tier == 1 ? 2 : tier == 2 ? 4 : 7;
+        for (int i = 0; i < count; i++) {
+            Location at = p.getLocation().add((i % 3) - 1, c == Card.BEE ? 1.5 : 0, (i / 3) + 1);
+            Mob pet = c == Card.WOLF ? minion(p, Wolf.class, at) : minion(p, Bee.class, at);
+            if (pet instanceof Wolf w) { w.setOwner(p); w.setAngry(true); }
+            repeat(p, 10, 20, () -> {
+                if (!pet.isValid()) return;
+                nearby(p, 14).stream().findFirst().ifPresent(t -> {
+                    if (pet instanceof Bee b) { b.setAnger(200); b.setHasStung(false); }
+                    pet.setTarget(t);
+                });
+            });
+            later(10, () -> { pet.remove(); minions.remove(pet); });
+        }
+        return true;
+    }
+
+    /* ---------- mastery tasks: done while that card is active ---------- */
+    private enum Kind { USE, HIT, SAVE, KILL, BURNING_KILL, SNEAK_KILL, FALL_KILL, ARROW_KILL, WATER_KILL, POISON_KILL, NIGHT_KILL, SWORD_KILL, MINE, ORE, CROP, HURT }
+    private record Task(Kind kind, int goal, String text) {}
+    private static final Map<Card, Task> TASKS = new EnumMap<>(Card.class);
+    private static void task(Card c, Kind k, int goal, String text) { TASKS.put(c, new Task(k, goal, text)); }
+    static {
+        task(Card.ALCHEMIST, Kind.HIT, 100, "Land 100 hits");
+        task(Card.VINDICATOR, Kind.KILL, 15, "Get 15 kills");
+        task(Card.REVIVE, Kind.SAVE, 3, "Cheat death 3 times");
+        task(Card.NETHERITE, Kind.USE, 10, "Use its abilities 10 times");
+        task(Card.BARRIER, Kind.USE, 15, "Use its abilities 15 times");
+        task(Card.HASTE, Kind.MINE, 300, "Mine 300 blocks");
+        task(Card.LIGHTNING, Kind.HIT, 75, "Land 75 hits");
+        task(Card.COLLECTOR, Kind.USE, 10, "Take or open 10 times");
+        task(Card.FROST, Kind.KILL, 20, "Get 20 kills");
+        task(Card.INFERNO, Kind.BURNING_KILL, 20, "Kill 20 burning targets");
+        task(Card.ENDER, Kind.USE, 30, "Use its abilities 30 times");
+        task(Card.WIND, Kind.USE, 30, "Use its abilities 30 times");
+        task(Card.GOLEM, Kind.USE, 10, "Use its abilities 10 times");
+        task(Card.VAMPIRE, Kind.KILL, 30, "Get 30 kills");
+        task(Card.NINJA, Kind.SNEAK_KILL, 10, "Get 10 kills while sneaking");
+        task(Card.GRAVITY, Kind.FALL_KILL, 5, "Kill 5 targets with fall damage");
+        task(Card.MEDIC, Kind.USE, 20, "Use its abilities 20 times");
+        task(Card.ARCHER, Kind.ARROW_KILL, 25, "Get 25 arrow kills");
+        task(Card.WARDEN, Kind.KILL, 25, "Get 25 kills");
+        task(Card.AQUA, Kind.WATER_KILL, 10, "Get 10 kills while in water");
+        task(Card.VENOM, Kind.POISON_KILL, 20, "Kill 20 poisoned or withered targets");
+        task(Card.NATURE, Kind.CROP, 100, "Harvest 100 grown crops");
+        task(Card.TIME, Kind.USE, 20, "Use its abilities 20 times");
+        task(Card.THORN, Kind.HURT, 50, "Get hurt 50 times");
+        task(Card.MAGNET, Kind.ORE, 100, "Mine 100 ores");
+        task(Card.COMET, Kind.KILL, 20, "Get 20 kills");
+        task(Card.ANGEL, Kind.USE, 20, "Use its abilities 20 times");
+        task(Card.SHADOW, Kind.NIGHT_KILL, 25, "Get 25 kills at night");
+        task(Card.QUAKE, Kind.USE, 20, "Use its abilities 20 times");
+        task(Card.TITAN, Kind.KILL, 30, "Get 30 kills");
+        task(Card.PHOENIX, Kind.KILL, 25, "Get 25 kills");
+        task(Card.KRAKEN, Kind.WATER_KILL, 15, "Get 15 kills while in water");
+        task(Card.SAMURAI, Kind.SWORD_KILL, 40, "Get 40 kills holding a sword");
+        task(Card.WOLF, Kind.KILL, 20, "Get 20 kills with your pack");
+        task(Card.BEE, Kind.USE, 15, "Use its abilities 15 times");
+    }
+
+    private NamespacedKey taskKey(Card c) { return new NamespacedKey(this, "task_" + c.name().toLowerCase()); }
+
+    private void progress(Player p, Card c, Kind kind) {
+        Task t = TASKS.get(c);
+        if (t.kind() != kind) return;
+        var data = p.getPersistentDataContainer();
+        int n = data.getOrDefault(taskKey(c), PersistentDataType.INTEGER, 0) + 1;
+        data.set(taskKey(c), PersistentDataType.INTEGER, n);
+        if (n >= t.goal()) award(p, "task_" + c.name().toLowerCase());
+    }
+
+    @EventHandler public void onTaskKill(EntityDeathEvent e) {
+        LivingEntity dead = e.getEntity();
+        Player p = dead.getKiller();
+        if (p == null && dead.getLastDamageCause() instanceof EntityDamageByEntityEvent hit) {
+            String owner = hit.getDamager().getPersistentDataContainer().get(minionKey, PersistentDataType.STRING);
+            if (owner != null) p = getServer().getPlayer(UUID.fromString(owner));
+        }
+        if (p == null || p.equals(dead) || equipped(p) == null || dead.getScoreboardTags().contains("card_dummy")
+                || dead.getPersistentDataContainer().has(minionKey, PersistentDataType.STRING)) return;
+        Card c = equipped(p);
+        var last = dead.getLastDamageCause();
+        progress(p, c, Kind.KILL);
+        if (dead.getFireTicks() > 0) progress(p, c, Kind.BURNING_KILL);
+        if (p.isSneaking()) progress(p, c, Kind.SNEAK_KILL);
+        if (last != null && last.getCause() == EntityDamageEvent.DamageCause.FALL) progress(p, c, Kind.FALL_KILL);
+        if (last instanceof EntityDamageByEntityEvent h && h.getDamager() instanceof AbstractArrow) progress(p, c, Kind.ARROW_KILL);
+        if (p.isInWater()) progress(p, c, Kind.WATER_KILL);
+        if (dead.hasPotionEffect(PotionEffectType.POISON) || dead.hasPotionEffect(PotionEffectType.WITHER)) progress(p, c, Kind.POISON_KILL);
+        if (p.getWorld().getTime() >= 13000) progress(p, c, Kind.NIGHT_KILL);
+        if (p.getInventory().getItemInMainHand().getType().name().endsWith("_SWORD")) progress(p, c, Kind.SWORD_KILL);
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
+    public void onTaskBreak(org.bukkit.event.block.BlockBreakEvent e) {
+        Player p = e.getPlayer();
+        Card c = equipped(p);
+        if (c == null) return;
+        Block b = e.getBlock();
+        progress(p, c, Kind.MINE);
+        if (b.getType().name().endsWith("_ORE")) progress(p, c, Kind.ORE);
+        if (b.getBlockData() instanceof org.bukkit.block.data.Ageable age && age.getAge() == age.getMaximumAge()) progress(p, c, Kind.CROP);
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
+    public void onTaskHurt(EntityDamageEvent e) {
+        if (e.getEntity() instanceof Player p && equipped(p) != null && e.getFinalDamage() > 0) progress(p, equipped(p), Kind.HURT);
+    }
+
     /* ---------- Dual Card: two slots, one active ---------- */
     private ItemStack dual() {
         return item("Dual Card", "dual", new NamespacedKey(this, "part"), "dual", "Right-click to unlock a second card slot");
@@ -565,7 +693,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             case PHOENIX -> p.getStatistic(Statistic.KILL_ENTITY, EntityType.WITHER_SKELETON) >= 15;
             case KRAKEN -> p.getStatistic(Statistic.FISH_CAUGHT) >= 50;
             case SAMURAI -> p.getStatistic(Statistic.MOB_KILLS) >= 200;
-            default -> false;
+            default -> eighthSet(p, c);
         };
     }
 
@@ -598,7 +726,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 else if (tier == 2) return each(nearby(p, 5), t -> t.damage(9, p));
                 else { effect(p, PotionEffectType.STRENGTH, 10, 2); effect(p, PotionEffectType.SPEED, 10, 2); repeat(p, 10, 20, () -> each(nearby(p, 4), t -> t.damage(4))); }
             }
-            default -> { return false; }
+            default -> { return pets(p, c, tier); }
         }
         return true;
     }
@@ -887,7 +1015,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         advancement("first_fusion", "first_upgrade", "collector", "Fusion", "Combine two cards at a Card Workbench");
         for (Card c : Card.values()) {
             String id = c.name().toLowerCase();
-            advancement(id, "root", id, c.title + " Card", GOALS.containsKey(c) ? GOALS.get(c) : MORE.containsKey(c) ? MORE.get(c) : LAST.containsKey(c) ? LAST.get(c) : NEWEST.containsKey(c) ? NEWEST.get(c) : EXTRA.get(c));
+            advancement(id, "root", id, c.title + " Card", GOALS.containsKey(c) ? GOALS.get(c) : MORE.containsKey(c) ? MORE.get(c) : LAST.containsKey(c) ? LAST.get(c) : NEWEST.containsKey(c) ? NEWEST.get(c) : c == Card.WOLF ? "Kill 30 skeletons" : c == Card.BEE ? "Drink 10 honey bottles" : EXTRA.get(c));
+            advancement("task_" + id, id, id, c.title + " Mastery", TASKS.get(c).text());
         }
     }
 
@@ -1123,6 +1252,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     public void onHit(EntityDamageByEntityEvent e) {
         if (!(e.getDamager() instanceof Player p) || !(e.getEntity() instanceof LivingEntity)) return;
         if (e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) return;
+        if (equipped(p) != null) progress(p, equipped(p), Kind.HIT);
         if (has(p, Card.LIGHTNING) && zaps.merge(p.getUniqueId(), 1, Integer::sum) >= 3) {
             zaps.remove(p.getUniqueId());
             LivingEntity victim = (LivingEntity) e.getEntity();
@@ -1226,6 +1356,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (cooldowns.getOrDefault(key, 0L) > System.currentTimeMillis()) return;
         cooldowns.put(key, System.currentTimeMillis() + 120_000);
         e.setCancelled(true);
+        progress(p, Card.REVIVE, Kind.SAVE);
         p.setHealth(Math.min(8, p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).getValue()));
         p.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 200, 1));
         p.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 200, 1));
