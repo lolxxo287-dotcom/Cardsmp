@@ -5,4 +5,61 @@ api-version: '1.21.11'
 commands:
   card:
     description: Card mod
-    usage: "/card give <name> [player] | list | menu | abilities [card] | recipes | charm | swap | use | ult | third | tasks | unequip | owners | legends | ritual [weapon] | reset <card|weapon|all> | giveall | awaken | dummy [remove] | build <shrine|undo>"
+    usage: "/card <command>"
+  cardgive:
+    description: Card mod give
+    usage: "/cardgive <name> [player]"
+  cardgiveall:
+    description: Card mod giveall
+    usage: "/cardgiveall [player]"
+  cardawaken:
+    description: Card mod awaken
+    usage: "/cardawaken [player]"
+  cardlist:
+    description: Card mod list
+    usage: "/cardlist"
+  cardmenu:
+    description: Card mod menu
+    usage: "/cardmenu"
+  cardabilities:
+    description: Card mod abilities
+    usage: "/cardabilities [card]"
+  carduse:
+    description: Card mod use
+    usage: "/carduse"
+  cardult:
+    description: Card mod ult
+    usage: "/cardult"
+  cardthird:
+    description: Card mod third
+    usage: "/cardthird"
+  cardswap:
+    description: Card mod swap
+    usage: "/cardswap"
+  cardunequip:
+    description: Card mod unequip
+    usage: "/cardunequip"
+  cardowners:
+    description: Card mod owners
+    usage: "/cardowners"
+  cardlegends:
+    description: Card mod legends
+    usage: "/cardlegends"
+  cardtasks:
+    description: Card mod tasks
+    usage: "/cardtasks"
+  cardcharm:
+    description: Card mod charm
+    usage: "/cardcharm"
+  cardrecipes:
+    description: Card mod recipes
+    usage: "/cardrecipes"
+  carddummy:
+    description: Card mod dummy
+    usage: "/carddummy [remove]"
+  cardreset:
+    description: Card mod reset
+    usage: "/cardreset <card|weapon|all>"
+  cardbuild:
+    description: Card mod build
+    usage: "/cardbuild <shrine|undo>"
