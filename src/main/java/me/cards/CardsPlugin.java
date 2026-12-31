@@ -91,6 +91,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("card_hilt", hilt, new String[]{" B ", "GCG", " B "},
             Map.of('B', new RecipeChoice.MaterialChoice(Material.BLAZE_ROD), 'G', new RecipeChoice.MaterialChoice(Material.GOLD_BLOCK),
                    'C', new RecipeChoice.ExactChoice(core)));
+        for (Material piece : ROYAL)
+            recipe("royal_" + piece.name().toLowerCase(), royal(piece), new String[]{" S ", "SXS", " S "},
+                Map.of('S', new RecipeChoice.ExactChoice(shard), 'X', new RecipeChoice.MaterialChoice(piece)));
         recipe("charm_pouch", pouch(), new String[]{"LLL", "SCS", "LLL"},
             Map.of('L', new RecipeChoice.MaterialChoice(Material.LEATHER), 'S', new RecipeChoice.ExactChoice(shard),
                    'C', new RecipeChoice.ExactChoice(core)));
@@ -102,6 +105,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             for (Player p : getServer().getOnlinePlayers()) {
                 charmTick(p);
+                weaponTick(p);
+                royalTick(p);
                 Card c = equipped(p);
                 if (c == null) continue;
                 if (awakened(p)) p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 4, 0.4, 0.6, 0.4, 0.01);
@@ -186,7 +191,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     private void cool(Player p, String key, int seconds) {
-        cooldowns.put(p.getUniqueId() + key, System.currentTimeMillis() + seconds * 1000L);
+        cooldowns.put(p.getUniqueId() + key, System.currentTimeMillis() + seconds * (royalSet(p) ? 750L : 1000L));
         if (equipped(p) != null) progress(p, equipped(p), Kind.USE);
     }
 
@@ -240,12 +245,17 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("recipes") && s instanceof Player p) { openBook(p); return true; }
         if (a.length >= 1 && a[0].equalsIgnoreCase("ritual") && s instanceof Player p) { startRitual(p, a.length > 1 ? a[1].toLowerCase() : ""); return true; }
+        if (a.length == 1 && a[0].equalsIgnoreCase("legends")) { legends(s); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("owners")) {
             for (Card c : Card.values()) say(s, c.title + ": " + getConfig().getString("claimed." + c.name(), "unclaimed"));
             return true;
         }
         if (a.length == 2 && a[0].equalsIgnoreCase("reset") && s.isOp()) {
             for (Card c : Card.values()) if (a[1].equalsIgnoreCase("all") || a[1].equalsIgnoreCase(c.name())) getConfig().set("claimed." + c.name(), null);
+            for (String w : WEAPONS) if (a[1].equalsIgnoreCase("all") || a[1].equalsIgnoreCase(w)) {
+                getConfig().set("forged." + w, null);
+                getConfig().set("holder." + w, null);
+            }
             saveConfig();
             say(s, "Claim reset.");
             return true;
@@ -288,14 +298,16 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a[1].equalsIgnoreCase("upgrader")) { give(t, upgrader()); return true; }
         if (a[1].equalsIgnoreCase("soulbinder")) { give(t, soulbinder()); return true; }
         if (a[1].equalsIgnoreCase("book")) { give(t, recipeBook()); return true; }
-        if (a[1].equalsIgnoreCase("blade")) { give(t, blade()); return true; }
+        if (weaponFor(a[1].toLowerCase()) != null) {
+            String id = a[1].toLowerCase();
+            if (getConfig().contains("forged." + id) || id.equals(getConfig().getString("ritual.weapon"))) say(s, "That weapon already exists. There is only one.");
+            else { getConfig().set("forged." + id, t.getName()); saveConfig(); give(t, weaponFor(id)); }
+            return true;
+        }
+        if (a[1].equalsIgnoreCase("royal")) { for (Material m : ROYAL) give(t, royal(m)); return true; }
         if (a[1].equalsIgnoreCase("cardingot")) { give(t, cardIngot()); return true; }
         if (a[1].equalsIgnoreCase("hilt")) { give(t, hilt()); return true; }
         if (a[1].equalsIgnoreCase("pouch")) { give(t, pouch()); return true; }
-        if (a[1].equalsIgnoreCase("biomeaxe")) { give(t, biomeAxe()); return true; }
-        if (a[1].equalsIgnoreCase("scythe")) { give(t, scythe()); return true; }
-        if (a[1].equalsIgnoreCase("dagger")) { give(t, dagger()); return true; }
-        if (a[1].equalsIgnoreCase("mace")) { give(t, mace()); return true; }
         if (CHARMS.containsKey(a[1].toLowerCase())) { give(t, charm(a[1].toLowerCase())); return true; }
         if (a[1].equalsIgnoreCase("dual")) { give(t, dual()); return true; }
         if (a[1].equalsIgnoreCase("workbench")) { give(t, workbench()); return true; }
@@ -634,6 +646,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         m.displayName(title(name, NamedTextColor.LIGHT_PURPLE));
         m.lore(List.of(line(lore, NamedTextColor.GRAY)));
         m.getPersistentDataContainer().set(new NamespacedKey(this, "gear"), PersistentDataType.STRING, id);
+        if (Arrays.asList(WEAPONS).contains(id)) m.setUnbreakable(true);
         it.setItemMeta(m);
         return it;
     }
@@ -706,7 +719,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private boolean smashing;
 
     private ItemStack mace() {
-        ItemStack it = gear(Material.MACE, "Card Mace", "mace", "Sneak + right-click to leap. Breaks after one shockwave smash");
+        ItemStack it = gear(Material.MACE, "Card Mace", "mace", "Sneak + right-click to leap. Smash from a leap to send a shockwave");
         ItemMeta m = it.getItemMeta();
         m.setItemModel(new NamespacedKey("cards", "mace"));
         it.setItemMeta(m);
@@ -734,7 +747,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             t.setVelocity(new Vector(0, 0.8, 0));
         }
         smashing = false;
-        spend(p);
         p.getWorld().spawnParticle(Particle.END_ROD, e.getEntity().getLocation(), 60, 2, 0.2, 2, 0.05);
     }
 
@@ -1364,6 +1376,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
+        for (Material piece : ROYAL) e.getPlayer().discoverRecipe(new NamespacedKey(this, "royal_" + piece.name().toLowerCase()));
         for (String id : CHARMS.keySet()) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
         for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card",
                 "soulbinder", "recipe_book", "card_ingot", "card_hilt", "charm_pouch"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
@@ -2053,7 +2066,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         m.setItemModel(new NamespacedKey("cards", "blade"));
         m.lore(List.of(line("Sneak + right-click:", NamedTextColor.GRAY),
             line("▸ Ahead: Dash Slash (15s)", NamedTextColor.AQUA), line("▸ Look down: Shockwave (25s)", NamedTextColor.AQUA),
-            line("▸ Look up: Card Storm (45s)", NamedTextColor.AQUA), line("Hits heal and speed up cards, once per 3s", NamedTextColor.GRAY), line("ONE USE: any ability breaks it", NamedTextColor.RED)));
+            line("▸ Look up: Card Storm (45s)", NamedTextColor.AQUA), line("Hits heal and speed up cards, once per 3s", NamedTextColor.GRAY), line("ONE OF A KIND", NamedTextColor.RED)));
         it.setItemMeta(m);
         return it;
     }
@@ -2082,7 +2095,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             repeat(p, 6, 2, () -> nearby(p, 3).forEach(t -> { if (struck.add(t)) t.damage(14, p); }));
         }
         p.playSound(p, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1, 0.7f);
-        spend(p);
     }
 
     @EventHandler public void onBladeUse(PlayerInteractEvent e) {
@@ -2117,7 +2129,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         m.lore(List.of(line("Sneak + right-click (20s):", NamedTextColor.GRAY),
             line("▸ Cold: Blizzard", NamedTextColor.AQUA), line("▸ Water: Tidal Wave", NamedTextColor.BLUE),
             line("▸ Hot or Nether: Inferno", NamedTextColor.RED), line("▸ Forest or swamp: Overgrowth", NamedTextColor.GREEN),
-            line("▸ Anywhere else: Earthquake", NamedTextColor.GOLD), line("ONE USE", NamedTextColor.RED)));
+            line("▸ Anywhere else: Earthquake", NamedTextColor.GOLD), line("ONE OF A KIND", NamedTextColor.RED)));
         it.setItemMeta(m);
         return it;
     }
@@ -2164,7 +2176,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             effect(p, PotionEffectType.RESISTANCE, 8, 2);
         }
         p.playSound(p, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1, 0.5f);
-        spend(p);
     }
 
     @EventHandler public void onAxeUse(PlayerInteractEvent e) {
@@ -2187,7 +2198,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         it.addUnsafeEnchantment(Enchantment.SHARPNESS, sharpness);
         ItemMeta m = it.getItemMeta();
         m.setItemModel(new NamespacedKey("cards", id));
-        m.lore(List.of(line("Sneak + right-click:", NamedTextColor.GRAY), line("▸ " + ability, NamedTextColor.AQUA), line("ONE USE", NamedTextColor.RED)));
+        m.lore(List.of(line("Sneak + right-click:", NamedTextColor.GRAY), line("▸ " + ability, NamedTextColor.AQUA), line("ONE OF A KIND", NamedTextColor.RED)));
         it.setItemMeta(m);
         return it;
     }
@@ -2220,7 +2231,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
         cooldowns.put(key, System.currentTimeMillis() + (reap ? 20_000 : 18_000));
         p.playSound(p, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1, 0.6f);
-        spend(p);
     }
 
     @EventHandler public void onWeaponUse(PlayerInteractEvent e) {
@@ -2242,12 +2252,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private static final int RITUAL_SECONDS = 20 * 60;
     private static final long RITUAL_COOLDOWN = 2 * 60 * 60 * 1000L;
     private org.bukkit.boss.BossBar ritualBar;
-
-    private void spend(Player p) {
-        ItemStack it = p.getInventory().getItemInMainHand();
-        it.setAmount(it.getAmount() - 1);
-        p.playSound(p, Sound.ENTITY_ITEM_BREAK, 1, 1);
-    }
 
     private ItemStack weaponFor(String id) {
         return switch (id) {
@@ -2295,6 +2299,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             return;
         }
         if (getConfig().contains("ritual.weapon")) { say(p, "A ritual is already running."); return; }
+        if (getConfig().contains("forged." + id)) { say(p, "That weapon already exists. There is only one."); return; }
         long wait = getConfig().getLong("ritual_next") - System.currentTimeMillis();
         if (wait > 0) { say(p, "Rituals are cooling down for " + (wait / 60000 + 1) + " more minutes."); return; }
         Block altar = p.getTargetBlockExact(6);
@@ -2349,6 +2354,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 }
                 if (left <= 0) {
                     var drop = w.dropItem(at, weaponFor(id));
+                    getConfig().set("forged." + id, "forged");
                     drop.setUnlimitedLifetime(true);
                     drop.setInvulnerable(true);
                     w.strikeLightningEffect(at);
@@ -2373,6 +2379,97 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 cancel();
             }
         }.runTaskTimer(this, 20, 20);
+    }
+
+    /* ---------- legendary weapons: one of each, and they grow with kills ---------- */
+    private static final String[] WEAPONS = {"mace", "blade", "biomeaxe", "scythe", "dagger"};
+
+    private String weaponId(ItemStack it) {
+        if (it == null || !it.hasItemMeta()) return null;
+        String id = it.getItemMeta().getPersistentDataContainer().get(new NamespacedKey(this, "gear"), PersistentDataType.STRING);
+        return id != null && Arrays.asList(WEAPONS).contains(id) ? id : null;
+    }
+
+    private String rank(int points) { return points >= 50 ? "Mythic" : points >= 25 ? "Legendary" : points >= 10 ? "Seasoned" : "New"; }
+
+    private int points(ItemStack it) {
+        return it.getItemMeta().getPersistentDataContainer().getOrDefault(new NamespacedKey(this, "points"), PersistentDataType.INTEGER, 0);
+    }
+
+    // Remember who last carried each weapon; Mythic weapons glow with particles
+    private void weaponTick(Player p) {
+        for (ItemStack it : p.getInventory().getContents()) {
+            String id = weaponId(it);
+            if (id == null) continue;
+            String path = "holder." + id;
+            String now = p.getName() + "|" + rank(points(it));
+            if (!now.equals(getConfig().getString(path))) { getConfig().set(path, now); saveConfig(); }
+        }
+        ItemStack held = p.getInventory().getItemInMainHand();
+        if (weaponId(held) != null && points(held) >= 50)
+            p.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, p.getLocation().add(0, 1, 0), 4, 0.4, 0.6, 0.4, 0.01);
+    }
+
+    // A mob is worth 1 point and a player 5. Ranks add Sharpness.
+    @EventHandler public void onWeaponKill(EntityDeathEvent e) {
+        LivingEntity dead = e.getEntity();
+        Player p = dead.getKiller();
+        if (p == null || p.equals(dead) || dead.getScoreboardTags().contains("card_dummy")
+                || dead.getPersistentDataContainer().has(minionKey, PersistentDataType.STRING)) return;
+        ItemStack it = p.getInventory().getItemInMainHand();
+        if (weaponId(it) == null) return;
+        int before = points(it);
+        int after = before + (dead instanceof Player ? 5 : 1);
+        ItemMeta m = it.getItemMeta();
+        m.getPersistentDataContainer().set(new NamespacedKey(this, "points"), PersistentDataType.INTEGER, after);
+        List<Component> lore = new ArrayList<>(m.hasLore() ? m.lore() : List.of());
+        lore.removeIf(c -> net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c).startsWith("Rank:")
+            || net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c).startsWith("Last victim:"));
+        lore.add(line("Rank: " + rank(after) + " (" + after + " points)", NamedTextColor.GOLD));
+        if (dead instanceof Player victim) lore.add(line("Last victim: " + victim.getName(), NamedTextColor.DARK_RED));
+        m.lore(lore);
+        if (!rank(before).equals(rank(after))) {
+            m.addEnchant(Enchantment.SHARPNESS, m.getEnchantLevel(Enchantment.SHARPNESS) + 1, true);
+            Bukkit.broadcast(Component.text(p.getName() + "'s weapon is now " + rank(after) + "!", NamedTextColor.GOLD));
+        }
+        it.setItemMeta(m);
+    }
+
+    @EventHandler public void onWeaponDrop(ItemSpawnEvent e) {
+        if (weaponId(e.getEntity().getItemStack()) == null) return;
+        e.getEntity().setUnlimitedLifetime(true);
+        e.getEntity().setInvulnerable(true);
+    }
+
+    private void legends(CommandSender to) {
+        to.sendMessage(title("✦ Legendary Weapons", NamedTextColor.GOLD));
+        for (String id : WEAPONS) {
+            String name = switch (id) { case "mace" -> "Card Mace"; case "blade" -> "Card Blade"; case "biomeaxe" -> "Biome Axe";
+                case "scythe" -> "Soul Scythe"; default -> "Shadow Dagger"; };
+            String holder = getConfig().getString("holder." + id);
+            String status = id.equals(getConfig().getString("ritual.weapon")) ? "being forged now"
+                : holder != null ? "last held by " + holder.split("\\|")[0] + " (" + holder.split("\\|")[1] + ")"
+                : getConfig().contains("forged." + id) ? "forged, not picked up" : "not yet forged";
+            to.sendMessage(line("  " + name + ": " + status, NamedTextColor.AQUA));
+        }
+    }
+
+    /* ---------- Royal Flush armor: plain diamond look, full set bonus ---------- */
+    private static final Material[] ROYAL = {Material.DIAMOND_HELMET, Material.DIAMOND_CHESTPLATE, Material.DIAMOND_LEGGINGS, Material.DIAMOND_BOOTS};
+
+    private ItemStack royal(Material type) {
+        String piece = type.name().substring(type.name().indexOf('_') + 1).toLowerCase();
+        return gear(type, "Royal Flush " + piece, "royal", "Full set: Speed, Resistance, 25% shorter card cooldowns");
+    }
+
+    private boolean royalSet(Player p) {
+        return Arrays.stream(p.getInventory().getArmorContents()).filter(a -> isGear(a, "royal")).count() == 4;
+    }
+
+    private void royalTick(Player p) {
+        if (!royalSet(p)) return;
+        effect(p, PotionEffectType.SPEED, 2, 1);
+        effect(p, PotionEffectType.RESISTANCE, 2, 1);
     }
 
 }
