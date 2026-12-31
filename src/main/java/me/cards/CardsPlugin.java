@@ -115,6 +115,14 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("card_mace", mace(), new String[]{" C ", "SMS", " C "},
             Map.of('C', new RecipeChoice.ExactChoice(core), 'S', new RecipeChoice.ExactChoice(shard),
                    'M', new RecipeChoice.MaterialChoice(Material.MACE)));
+        recipe("recipe_book", recipeBook(), new String[]{"S", "B"},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'B', new RecipeChoice.MaterialChoice(Material.BOOK)));
+        recipe("card_bow", cardBow(), new String[]{" S ", "CBC", " S "},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core), 'B', new RecipeChoice.MaterialChoice(Material.BOW)));
+        recipe("card_pickaxe", cardPick(), new String[]{"SCS", " P "},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core), 'P', new RecipeChoice.MaterialChoice(Material.DIAMOND_PICKAXE)));
+        recipe("card_shield", cardShield(), new String[]{"SCS", " H "},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core), 'H', new RecipeChoice.MaterialChoice(Material.SHIELD)));
         loadAdvancements();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
@@ -151,6 +159,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         bosses.forEach((b, bar) -> { bar.removeAll(); b.remove(); });
         new ArrayList<>(menus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(charmMenus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
+        new ArrayList<>(books).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(benches).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         minions.forEach(Entity::remove);
         pits.forEach(l -> l.forEach(st -> st.update(true, false)));
@@ -246,6 +255,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a.length == 2 && a[0].equalsIgnoreCase("build") && s instanceof Player p && p.isOp()) {
             if (a[1].equalsIgnoreCase("shrine")) shrine(p);
             else if (a[1].equalsIgnoreCase("arena")) arena(p);
+            else if (a[1].equalsIgnoreCase("library")) library(p);
             else if (a[1].equalsIgnoreCase("undo")) undoBuild(p);
             else return false;
             return true;
@@ -262,6 +272,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             }
             return true;
         }
+        if (a.length == 1 && a[0].equalsIgnoreCase("recipes") && s instanceof Player p) { openBook(p); return true; }
+        if (a.length == 1 && a[0].equalsIgnoreCase("quest") && s instanceof Player p) { quest(p); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("owners")) {
             for (Card c : Card.values()) say(s, c.title + ": " + getConfig().getString("claimed." + c.name(), "unclaimed"));
             return true;
@@ -314,6 +326,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a[1].equalsIgnoreCase("recharge")) { give(t, recharge()); return true; }
         if (a[1].equalsIgnoreCase("soulbinder")) { give(t, soulbinder()); return true; }
         if (a[1].equalsIgnoreCase("silencer")) { give(t, silencer()); return true; }
+        if (a[1].equalsIgnoreCase("bow")) { give(t, cardBow()); return true; }
+        if (a[1].equalsIgnoreCase("pickaxe")) { give(t, cardPick()); return true; }
+        if (a[1].equalsIgnoreCase("shield")) { give(t, cardShield()); return true; }
+        if (a[1].equalsIgnoreCase("book")) { give(t, recipeBook()); return true; }
         if (a[1].equalsIgnoreCase("mace")) { give(t, mace()); return true; }
         if (a[1].equalsIgnoreCase("blade")) { give(t, blade()); return true; }
         if (a[1].equalsIgnoreCase("gambler")) { for (Material m : SET) give(t, gambler(m)); return true; }
@@ -1127,6 +1143,178 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             e.setCancelled(true);
     }
 
+    /* ---------- recipe book ---------- */
+    private final Set<Inventory> books = new HashSet<>();
+
+    private ItemStack recipeBook() { return gear(Material.BOOK, "Card Recipe Book", "book", "Right-click to see every recipe"); }
+
+    @EventHandler public void onBookOpen(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)
+                || !isGear(e.getItem(), "book")) return;
+        e.setCancelled(true);
+        openBook(e.getPlayer());
+    }
+
+    private List<ShapedRecipe> modRecipes() {
+        List<ShapedRecipe> list = new ArrayList<>();
+        getServer().recipeIterator().forEachRemaining(r -> {
+            if (r instanceof ShapedRecipe shaped && shaped.getKey().getNamespace().equals("cardmod")) list.add(shaped);
+        });
+        list.sort(Comparator.comparing((ShapedRecipe r) -> r.getKey().getKey()));
+        return list;
+    }
+
+    private void openBook(Player p) {
+        Inventory inv = Bukkit.createInventory(null, 54, Component.text("Card Recipes: click an item"));
+        for (ShapedRecipe r : modRecipes()) inv.addItem(r.getResult());
+        books.add(inv);
+        p.openInventory(inv);
+    }
+
+    private ItemStack shown(RecipeChoice choice) {
+        if (choice instanceof RecipeChoice.ExactChoice exact) return exact.getChoices().get(0).clone();
+        if (choice instanceof RecipeChoice.MaterialChoice mat) return new ItemStack(mat.getChoices().get(0));
+        return null;
+    }
+
+    private void openRecipe(Player p, ShapedRecipe r) {
+        Inventory inv = Bukkit.createInventory(null, 54, Component.text("How to craft"));
+        for (int i = 0; i < 54; i++) inv.setItem(i, button(Material.GRAY_STAINED_GLASS_PANE, " "));
+        String[] shape = r.getShape();
+        for (int row = 0; row < 3; row++) for (int col = 0; col < 3; col++) {
+            char key = row < shape.length && col < shape[row].length() ? shape[row].charAt(col) : ' ';
+            inv.setItem((row + 1) * 9 + col + 1, shown(r.getChoiceMap().get(key)));
+        }
+        inv.setItem(24, r.getResult());
+        inv.setItem(49, button(Material.ARROW, "Back"));
+        books.add(inv);
+        p.openInventory(inv);
+    }
+
+    @EventHandler public void onBookClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+        Inventory inv = e.getView().getTopInventory();
+        if (!books.contains(inv)) return;
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != inv || e.getCurrentItem() == null) return;
+        boolean detail = inv.getItem(49) != null && inv.getItem(49).getType() == Material.ARROW;
+        int slot = e.getSlot();
+        ItemStack clicked = e.getCurrentItem().clone();
+        getServer().getScheduler().runTask(this, () -> {
+            if (detail && slot == 49) openBook(p);
+            else if (!detail) modRecipes().stream().filter(r -> r.getResult().isSimilar(clicked)).findFirst().ifPresent(r -> openRecipe(p, r));
+        });
+    }
+
+    @EventHandler public void onBookDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
+        if (books.contains(e.getView().getTopInventory())) e.setCancelled(true);
+    }
+    @EventHandler public void onBookClose(org.bukkit.event.inventory.InventoryCloseEvent e) { books.remove(e.getInventory()); }
+
+    /* ---------- Card Bow, Pickaxe and Shield ---------- */
+    private ItemStack cardBow() { return gear(Material.BOW, "Card Bow", "bow", "Arrows burst on impact without breaking blocks"); }
+    private ItemStack cardPick() { return gear(Material.DIAMOND_PICKAXE, "Card Pickaxe", "pickaxe", "Mines a whole ore vein at once"); }
+    private ItemStack cardShield() { return gear(Material.SHIELD, "Card Shield", "shield", "Blocking a hit throws the attacker back"); }
+
+    @EventHandler(ignoreCancelled = true) public void onBowShot(EntityShootBowEvent e) {
+        if (e.getEntity() instanceof Player && isGear(e.getBow(), "bow")) e.getProjectile().addScoreboardTag("card_arrow");
+    }
+
+    @EventHandler public void onBowHit(ProjectileHitEvent e) {
+        if (!e.getEntity().getScoreboardTags().remove("card_arrow")) return;
+        Entity shooter = e.getEntity().getShooter() instanceof Entity x ? x : null;
+        e.getEntity().getWorld().createExplosion(e.getEntity().getLocation(), 2f, false, false, shooter);
+        e.getEntity().remove();
+    }
+
+    private boolean veining;
+
+    @EventHandler(ignoreCancelled = true) public void onVein(org.bukkit.event.block.BlockBreakEvent e) {
+        Player p = e.getPlayer();
+        ItemStack tool = p.getInventory().getItemInMainHand();
+        Material ore = e.getBlock().getType();
+        if (veining || !isGear(tool, "pickaxe") || !ore.name().endsWith("_ORE")) return;
+        veining = true;
+        Deque<Block> open = new ArrayDeque<>(List.of(e.getBlock()));
+        Set<Block> seen = new HashSet<>(open);
+        while (!open.isEmpty() && seen.size() < 32) {
+            Block from = open.poll();
+            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+                Block b = from.getRelative(x, y, z);
+                if (b.getType() != ore || !seen.add(b)) continue;
+                open.add(b);
+                if (new org.bukkit.event.block.BlockBreakEvent(b, p).callEvent()) b.breakNaturally(tool);
+            }
+        }
+        veining = false;
+    }
+
+    @EventHandler public void onShieldBlock(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player p) || !p.isBlocking() || !(e.getDamager() instanceof LivingEntity attacker)) return;
+        if (!isGear(p.getInventory().getItemInMainHand(), "shield") && !isGear(p.getInventory().getItemInOffHand(), "shield")) return;
+        Vector away = toward(p.getLocation(), attacker.getLocation(), 1.2).setY(0.4);
+        getServer().getScheduler().runTask(this, () -> attacker.setVelocity(away));
+    }
+
+    /* ---------- quests: rewards are shards and XP, never cards ---------- */
+    private static final EntityType[] QUEST_MOBS = {EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.CREEPER};
+
+    private NamespacedKey questKey(String name) { return new NamespacedKey(this, "quest_" + name); }
+
+    private void quest(Player p) {
+        var data = p.getPersistentDataContainer();
+        if (!data.has(questKey("mob"), PersistentDataType.STRING)) {
+            long ready = data.getOrDefault(questKey("ready"), PersistentDataType.LONG, 0L);
+            if (ready > System.currentTimeMillis()) {
+                say(p, "Next quest in " + (ready - System.currentTimeMillis()) / 60000 + " minutes.");
+                return;
+            }
+            data.set(questKey("mob"), PersistentDataType.STRING, QUEST_MOBS[new Random().nextInt(QUEST_MOBS.length)].name());
+            data.set(questKey("left"), PersistentDataType.INTEGER, 15);
+        }
+        say(p, "Quest: kill " + data.get(questKey("left"), PersistentDataType.INTEGER) + " more "
+            + data.get(questKey("mob"), PersistentDataType.STRING).toLowerCase() + "s.");
+    }
+
+    @EventHandler public void onQuestKill(EntityDeathEvent e) {
+        Player p = e.getEntity().getKiller();
+        if (p == null) return;
+        var data = p.getPersistentDataContainer();
+        String mob = data.get(questKey("mob"), PersistentDataType.STRING);
+        if (mob == null || !e.getEntity().getType().name().equals(mob)) return;
+        int left = data.getOrDefault(questKey("left"), PersistentDataType.INTEGER, 1) - 1;
+        if (left > 0) { data.set(questKey("left"), PersistentDataType.INTEGER, left); return; }
+        data.remove(questKey("mob"));
+        data.set(questKey("ready"), PersistentDataType.LONG, System.currentTimeMillis() + 3_600_000);
+        ItemStack reward = shard();
+        reward.setAmount(4);
+        give(p, reward);
+        p.giveExp(100);
+        say(p, "Quest complete: 4 Card Shards and 100 XP.");
+    }
+
+    /* ---------- library build ---------- */
+    private void library(Player p) {
+        builds.push(new ArrayList<>());
+        Block mid = ahead(p, 9);
+        for (int x = -5; x <= 5; x++) for (int z = -5; z <= 5; z++) {
+            boolean wall = Math.abs(x) == 5 || Math.abs(z) == 5;
+            boolean corner = Math.abs(x) == 5 && Math.abs(z) == 5;
+            set(mid.getRelative(x, -1, z), Material.DARK_OAK_PLANKS);
+            set(mid.getRelative(x, 5, z), Material.SPRUCE_PLANKS);
+            for (int y = 0; y < 5; y++) {
+                boolean door = y < 3 && (x == 0 || z == 0);
+                Material m = !wall || door ? Material.AIR : corner ? Material.DARK_OAK_LOG : y == 3 ? Material.DARK_OAK_PLANKS : Material.BOOKSHELF;
+                set(mid.getRelative(x, y, z), m);
+            }
+        }
+        for (int x : new int[]{-3, 3}) for (int z : new int[]{-3, 3}) set(mid.getRelative(x, 4, z), Material.SEA_LANTERN);
+        set(mid, Material.CARTOGRAPHY_TABLE);
+        mid.getChunk().getPersistentDataContainer().set(spot(mid), PersistentDataType.BYTE, (byte) 1);
+        set(mid.getRelative(2, 0, 2), Material.LECTERN);
+        set(mid.getRelative(-2, 0, -2), Material.ENCHANTING_TABLE);
+        say(p, "Card Library built. /card build undo removes it.");
+    }
+
     /* ---------- builds ---------- */
     private final Deque<List<org.bukkit.block.BlockState>> builds = new ArrayDeque<>();
 
@@ -1747,6 +1935,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
         for (String id : new String[]{"card_blade", "card_mace", "gambler_diamond_helmet", "gambler_diamond_chestplate",
                 "gambler_diamond_leggings", "gambler_diamond_boots"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
+        for (String id : new String[]{"recipe_book", "card_bow", "card_pickaxe", "card_shield"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
         for (String id : CHARMS.keySet()) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
         for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card", "dealer_ticket", "card_compass", "recharge_crystal", "silencer", "soulbinder", "grapple", "cleanse", "smoke", "recall", "mend", "feather", "storm", "guard", "tonic", "miner", "eye", "icebomb", "firebomb", "gravorb", "ironskin", "tide", "thunder", "lodestone"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
     }
