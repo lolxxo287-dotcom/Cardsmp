@@ -76,54 +76,26 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("dual_card", dual(), new String[]{"DCD", "S S", "DCD"},
             Map.of('D', new RecipeChoice.MaterialChoice(Material.DIAMOND), 'C', new RecipeChoice.ExactChoice(core),
                    'S', new RecipeChoice.ExactChoice(shard)));
-        recipe("dealer_ticket", ticket(), new String[]{"SPS", "PCP", "SPS"},
-            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core),
-                   'P', new RecipeChoice.MaterialChoice(Material.PAPER)));
-        gadgetRecipe("card_compass", compass(), Material.COMPASS, Material.PAPER, shard);
-        gadgetRecipe("recharge_crystal", recharge(), null, Material.REDSTONE, shard);
-        gadgetRecipe("silencer", silencer(), null, Material.IRON_INGOT, shard);
         recipe("soulbinder", soulbinder(), new String[]{"DSD", "NCN", "DSD"},
             Map.of('D', new RecipeChoice.MaterialChoice(Material.DIAMOND_BLOCK), 'N', new RecipeChoice.MaterialChoice(Material.NETHERITE_INGOT),
                    'S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core)));
-        gadgetRecipe("grapple", extraGadget("grapple"), null, Material.STRING, shard);
-        gadgetRecipe("cleanse", extraGadget("cleanse"), null, Material.GOLDEN_CARROT, shard);
-        gadgetRecipe("smoke", extraGadget("smoke"), null, Material.GUNPOWDER, shard);
-        gadgetRecipe("recall", extraGadget("recall"), null, Material.ENDER_PEARL, shard);
-        gadgetRecipe("feather", extraGadget("feather"), null, Material.FEATHER, shard);
-        gadgetRecipe("storm", extraGadget("storm"), null, Material.COPPER_INGOT, shard);
-        gadgetRecipe("guard", extraGadget("guard"), null, Material.OBSIDIAN, shard);
-        gadgetRecipe("tonic", extraGadget("tonic"), null, Material.SUGAR, shard);
-        gadgetRecipe("miner", extraGadget("miner"), null, Material.COAL, shard);
-        gadgetRecipe("eye", extraGadget("eye"), null, Material.GLOW_BERRIES, shard);
-        gadgetRecipe("icebomb", extraGadget("icebomb"), null, Material.SNOWBALL, shard);
-        gadgetRecipe("firebomb", extraGadget("firebomb"), null, Material.BLAZE_POWDER, shard);
-        gadgetRecipe("gravorb", extraGadget("gravorb"), null, Material.PHANTOM_MEMBRANE, shard);
-        gadgetRecipe("ironskin", extraGadget("ironskin"), null, Material.IRON_BLOCK, shard);
-        gadgetRecipe("tide", extraGadget("tide"), null, Material.PRISMARINE_SHARD, shard);
-        gadgetRecipe("thunder", extraGadget("thunder"), null, Material.LIGHTNING_ROD, shard);
-        gadgetRecipe("lodestone", extraGadget("lodestone"), null, Material.LAPIS_LAZULI, shard);
-        gadgetRecipe("mend", extraGadget("mend"), null, Material.GLISTERING_MELON_SLICE, shard);
         CHARMS.forEach((id, c) -> {
             recipe(id, charm(id), new String[]{"A A", " S ", "A A"},
                 Map.of('A', new RecipeChoice.MaterialChoice(c.ingredient()), 'S', new RecipeChoice.ExactChoice(shard)));
         });
-        recipe("card_blade", blade(), new String[]{" C ", " C ", " N "},
-            Map.of('C', new RecipeChoice.ExactChoice(core), 'N', new RecipeChoice.MaterialChoice(Material.NETHERITE_SWORD)));
-        for (Material piece : SET)
-            recipe("gambler_" + piece.name().toLowerCase(), gambler(piece), new String[]{" S ", "SXS", " S "},
-                Map.of('S', new RecipeChoice.ExactChoice(shard), 'X', new RecipeChoice.MaterialChoice(piece)));
-        recipe("card_mace", mace(), new String[]{" C ", "SMS", " C "},
-            Map.of('C', new RecipeChoice.ExactChoice(core), 'S', new RecipeChoice.ExactChoice(shard),
-                   'M', new RecipeChoice.MaterialChoice(Material.MACE)));
         recipe("recipe_book", recipeBook(), new String[]{"S", "B"},
             Map.of('S', new RecipeChoice.ExactChoice(shard), 'B', new RecipeChoice.MaterialChoice(Material.BOOK)));
-        recipe("card_bow", cardBow(), new String[]{" S ", "CBC", " S "},
-            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core), 'B', new RecipeChoice.MaterialChoice(Material.BOW)));
-        recipe("card_pickaxe", cardPick(), new String[]{"SCS", " P "},
-            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core), 'P', new RecipeChoice.MaterialChoice(Material.DIAMOND_PICKAXE)));
-        recipe("card_shield", cardShield(), new String[]{"SCS", " H "},
-            Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core), 'H', new RecipeChoice.MaterialChoice(Material.SHIELD)));
+        ItemStack ingot = cardIngot(), hilt = hilt();
+        recipe("card_ingot", ingot, new String[]{" S ", "SNS", " S "},
+            Map.of('S', new RecipeChoice.ExactChoice(shard), 'N', new RecipeChoice.MaterialChoice(Material.NETHERITE_INGOT)));
+        recipe("card_hilt", hilt, new String[]{" B ", "GCG", " B "},
+            Map.of('B', new RecipeChoice.MaterialChoice(Material.BLAZE_ROD), 'G', new RecipeChoice.MaterialChoice(Material.GOLD_BLOCK),
+                   'C', new RecipeChoice.ExactChoice(core)));
+        recipe("charm_pouch", pouch(), new String[]{"LLL", "SCS", "LLL"},
+            Map.of('L', new RecipeChoice.MaterialChoice(Material.LEATHER), 'S', new RecipeChoice.ExactChoice(shard),
+                   'C', new RecipeChoice.ExactChoice(core)));
         loadAdvancements();
+        if (getConfig().contains("ritual.weapon")) runRitual();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
         // HUD above the XP bar
@@ -137,7 +109,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 long left = left(p, c.name());
                 long ult = left(p, (second(p) != null ? second(p) : c).name() + "_UP");
                 p.sendActionBar(Component.text(String.valueOf(c.icon), NamedTextColor.WHITE)
-                    .append(Component.text(" " + c.title + " Lv" + cardLevel(p, c) + (second(p) != null ? " + " + second(p).title : "") + (other(p) != null ? " [" + cardOf(other(p)).title + "]" : "") + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY")
+                    .append(Component.text(" " + c.title + (second(p) != null ? " + " + second(p).title : "") + (other(p) != null ? " [" + cardOf(other(p)).title + "]" : "") + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY")
                         + (upgraded(p) ? "  |  ★ " + (ult > 0 ? ult + "s" : "READY") : "")
                         + (awakened(p) ? "  |  ✦ " + (left(p, c.name() + "_3") > 0 ? left(p, c.name() + "_3") + "s" : "READY") : ""),
                         upgraded(p) ? NamedTextColor.GOLD : NamedTextColor.AQUA)));
@@ -156,11 +128,11 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     @Override public void onDisable() {
         new ArrayList<>(loot.keySet()).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
-        bosses.forEach((b, bar) -> { bar.removeAll(); b.remove(); });
         new ArrayList<>(menus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(charmMenus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(books).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(benches).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
+        if (ritualBar != null) { saveConfig(); ritualBar.removeAll(); }
         minions.forEach(Entity::remove);
         pits.forEach(l -> l.forEach(st -> st.update(true, false)));
         cages.forEach(b -> { if (b.getType() == Material.BARRIER) b.setType(Material.AIR); });
@@ -214,8 +186,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     private void cool(Player p, String key, int seconds) {
-        int cut = (equipped(p) == null ? 0 : 5 * cardLevel(p, equipped(p))) + (fullSet(p) ? 25 : 0);
-        cooldowns.put(p.getUniqueId() + key, System.currentTimeMillis() + seconds * 10L * (100 - cut));
+        cooldowns.put(p.getUniqueId() + key, System.currentTimeMillis() + seconds * 1000L);
         if (equipped(p) != null) progress(p, equipped(p), Kind.USE);
     }
 
@@ -254,16 +225,11 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
         if (a.length == 2 && a[0].equalsIgnoreCase("build") && s instanceof Player p && p.isOp()) {
             if (a[1].equalsIgnoreCase("shrine")) shrine(p);
-            else if (a[1].equalsIgnoreCase("arena")) arena(p);
-            else if (a[1].equalsIgnoreCase("library")) library(p);
             else if (a[1].equalsIgnoreCase("undo")) undoBuild(p);
             else return false;
             return true;
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("charm") && s instanceof Player p) { openCharmSlot(p); return true; }
-        if (a.length == 2 && a[0].equalsIgnoreCase("duel") && s instanceof Player p) { challenge(p, getServer().getPlayer(a[1])); return true; }
-        if (a.length == 1 && a[0].equalsIgnoreCase("accept") && s instanceof Player p) { accept(p); return true; }
-        if (a.length == 1 && a[0].equalsIgnoreCase("joker") && s instanceof Player p && p.isOp()) { joker(p.getLocation()); return true; }
         if (a.length >= 1 && a[0].equalsIgnoreCase("abilities")) {
             for (Card c : Card.values()) {
                 if (a.length > 1 && !c.name().equalsIgnoreCase(a[1])) continue;
@@ -273,7 +239,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("recipes") && s instanceof Player p) { openBook(p); return true; }
-        if (a.length == 1 && a[0].equalsIgnoreCase("quest") && s instanceof Player p) { quest(p); return true; }
+        if (a.length >= 1 && a[0].equalsIgnoreCase("ritual") && s instanceof Player p) { startRitual(p, a.length > 1 ? a[1].toLowerCase() : ""); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("owners")) {
             for (Card c : Card.values()) say(s, c.title + ": " + getConfig().getString("claimed." + c.name(), "unclaimed"));
             return true;
@@ -285,8 +251,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("menu") && s instanceof Player p) { openMenu(p); return true; }
-        if (a.length == 1 && a[0].equalsIgnoreCase("recycle") && s instanceof Player p) { recycle(p); return true; }
-        if (a.length == 1 && a[0].equalsIgnoreCase("boss") && s instanceof Player p && p.isOp()) { boss(p.getLocation()); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("tasks") && s instanceof Player p) {
             Card c = equipped(p);
             if (c == null) say(p, "Equip a card first.");
@@ -322,21 +286,17 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player t = a.length > 2 ? getServer().getPlayer(a[2]) : (s instanceof Player p ? p : null);
         if (t == null) return false;
         if (a[1].equalsIgnoreCase("upgrader")) { give(t, upgrader()); return true; }
-        if (a[1].equalsIgnoreCase("compass")) { give(t, compass()); return true; }
-        if (a[1].equalsIgnoreCase("recharge")) { give(t, recharge()); return true; }
         if (a[1].equalsIgnoreCase("soulbinder")) { give(t, soulbinder()); return true; }
-        if (a[1].equalsIgnoreCase("silencer")) { give(t, silencer()); return true; }
-        if (a[1].equalsIgnoreCase("bow")) { give(t, cardBow()); return true; }
-        if (a[1].equalsIgnoreCase("pickaxe")) { give(t, cardPick()); return true; }
-        if (a[1].equalsIgnoreCase("shield")) { give(t, cardShield()); return true; }
         if (a[1].equalsIgnoreCase("book")) { give(t, recipeBook()); return true; }
-        if (a[1].equalsIgnoreCase("mace")) { give(t, mace()); return true; }
         if (a[1].equalsIgnoreCase("blade")) { give(t, blade()); return true; }
-        if (a[1].equalsIgnoreCase("gambler")) { for (Material m : SET) give(t, gambler(m)); return true; }
+        if (a[1].equalsIgnoreCase("cardingot")) { give(t, cardIngot()); return true; }
+        if (a[1].equalsIgnoreCase("hilt")) { give(t, hilt()); return true; }
+        if (a[1].equalsIgnoreCase("pouch")) { give(t, pouch()); return true; }
+        if (a[1].equalsIgnoreCase("biomeaxe")) { give(t, biomeAxe()); return true; }
+        if (a[1].equalsIgnoreCase("scythe")) { give(t, scythe()); return true; }
+        if (a[1].equalsIgnoreCase("dagger")) { give(t, dagger()); return true; }
+        if (a[1].equalsIgnoreCase("mace")) { give(t, mace()); return true; }
         if (CHARMS.containsKey(a[1].toLowerCase())) { give(t, charm(a[1].toLowerCase())); return true; }
-        ItemStack extra = extraGadget(a[1].toLowerCase());
-        if (extra != null) { give(t, extra); return true; }
-        if (a[1].equalsIgnoreCase("ticket")) { give(t, ticket()); return true; }
         if (a[1].equalsIgnoreCase("dual")) { give(t, dual()); return true; }
         if (a[1].equalsIgnoreCase("workbench")) { give(t, workbench()); return true; }
         if (a[1].equalsIgnoreCase("awaken")) { give(t, awaken()); return true; }
@@ -389,7 +349,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void third(Player p) {
         Card c = equipped(p);
         if (c == null || !awakened(p)) { say(p, "Awaken your card first."); return; }
-        if (silenced(p)) return;
         String key = c.name() + "_3";
         if (left(p, key) > 0) { say(p, "Ready in " + left(p, key) + "s."); return; }
         cool(p, key, 120);
@@ -666,227 +625,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             e.getEntity().setInvulnerable(true);
         }
     }
-
-    /* ---------- gadgets ---------- */
-    private static final Set<String> GADGETS = Set.of("compass", "recharge", "soulbinder", "silencer", "grapple", "cleanse", "smoke", "recall", "mend", "feather", "storm", "guard", "tonic", "miner", "eye", "icebomb", "firebomb", "gravorb", "ironskin", "tide", "thunder", "lodestone");
-    private final Map<UUID, Long> silence = new HashMap<>();
-
-    private ItemStack compass() { return part("Card Compass", "compass", "Finds the nearest card holder"); }
-    private ItemStack recharge() { return part("Recharge Crystal", "recharge", "Resets your cooldowns"); }
     private ItemStack soulbinder() { return part("Soulbinder", "soulbinder", "Keeps your equipped cards for your next 2 deaths"); }
-    private ItemStack silencer() { return part("Silencer", "silencer", "Look at a player: blocks their abilities for 10s"); }
-
-    private ItemStack extraGadget(String id) {
-        return switch (id) {
-            case "grapple" -> part("Grappling Hook", id, "Pulls you to the block you look at");
-            case "cleanse" -> part("Cleanse Charm", id, "Removes bad effects and silence");
-            case "smoke" -> part("Smoke Bomb", id, "Blinds those nearby and hides you");
-            case "recall" -> part("Recall Stone", id, "Teleports you to your spawn point");
-            case "mend" -> part("Healing Totem", id, "Heals you and nearby players");
-            case "feather" -> part("Rocket Feather", id, "Launches you high without fall damage");
-            case "storm" -> part("Storm Bottle", id, "Calls lightning where you look");
-            case "guard" -> part("Guard Charm", id, "Damage resistance for 10s");
-            case "tonic" -> part("Speed Tonic", id, "Speed III for 15s");
-            case "miner" -> part("Miner Charm", id, "Haste III and night vision for 30s");
-            case "eye" -> part("Night Eye", id, "Night vision, and nearby enemies glow");
-            case "icebomb" -> part("Frost Orb", id, "Freezes everything near you");
-            case "firebomb" -> part("Fire Bomb", id, "Sets everything near you alight");
-            case "gravorb" -> part("Gravity Orb", id, "Lifts everything near you");
-            case "ironskin" -> part("Iron Skin", id, "Extra absorption hearts for 30s");
-            case "tide" -> part("Tide Pearl", id, "Water breathing and fast swimming for 60s");
-            case "thunder" -> part("Thunder Rod", id, "Lightning strikes every enemy near you");
-            case "lodestone" -> part("Magnet Shard", id, "Pulls dropped items to you");
-            default -> null;
-        };
-    }
-
-    // A plus shape of one material around a Card Shard, or shards around a centre item
-    private void gadgetRecipe(String id, ItemStack result, Material centre, Material around, ItemStack shard) {
-        RecipeChoice exact = new RecipeChoice.ExactChoice(shard);
-        recipe(id, result, new String[]{" A ", "ABA", " A "},
-            Map.of('A', centre == null ? new RecipeChoice.MaterialChoice(around) : exact,
-                   'B', centre == null ? exact : new RecipeChoice.MaterialChoice(centre)));
-    }
-
-    private boolean silenced(Player p) {
-        if (silence.getOrDefault(p.getUniqueId(), 0L) <= System.currentTimeMillis()) return false;
-        say(p, "Your cards are silenced.");
-        return true;
-    }
-
-    private void gadget(Player p, ItemStack it, String id) {
-        switch (id) {
-            case "compass" -> {
-                var found = p.getWorld().getPlayers().stream().filter(o -> !o.equals(p) && equipped(o) != null)
-                    .min(Comparator.comparingDouble((Player o) -> o.getLocation().distanceSquared(p.getLocation())));
-                if (found.isEmpty()) { say(p, "No card holders in this world."); return; }
-                Location to = found.get().getLocation();
-                say(p, found.get().getName() + " holds " + equipped(found.get()).title + ": " + (int) to.distance(p.getLocation())
-                    + " blocks away at x " + to.getBlockX() + ", z " + to.getBlockZ());
-                return; // the compass is not used up
-            }
-            case "recharge" -> cooldowns.keySet().removeIf(k -> k.startsWith(p.getUniqueId().toString()));
-            case "soulbinder" -> {
-                NamespacedKey bound = new NamespacedKey(this, "bound_uses");
-                if (p.getPersistentDataContainer().getOrDefault(bound, PersistentDataType.INTEGER, 0) > 0) { say(p, "You are already bound."); return; }
-                p.getPersistentDataContainer().set(bound, PersistentDataType.INTEGER, 2);
-            }
-            case "grapple" -> {
-                String key = p.getUniqueId() + "grapple";
-                Block b = p.getTargetBlockExact(30);
-                if (b == null || cooldowns.getOrDefault(key, 0L) > System.currentTimeMillis()) return;
-                cooldowns.put(key, System.currentTimeMillis() + 8000);
-                p.setVelocity(toward(p.getLocation(), b.getLocation().add(0.5, 2, 0.5), 1.8));
-                p.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 120, 0));
-                return; // reusable
-            }
-            case "cleanse" -> {
-                for (PotionEffectType t : new PotionEffectType[]{PotionEffectType.POISON, PotionEffectType.WITHER, PotionEffectType.SLOWNESS,
-                        PotionEffectType.BLINDNESS, PotionEffectType.DARKNESS, PotionEffectType.WEAKNESS, PotionEffectType.LEVITATION,
-                        PotionEffectType.MINING_FATIGUE}) p.removePotionEffect(t);
-                p.setFireTicks(0);
-                silence.remove(p.getUniqueId());
-            }
-            case "smoke" -> {
-                nearby(p, 6).forEach(t -> effect(t, PotionEffectType.BLINDNESS, 6, 1));
-                effect(p, PotionEffectType.INVISIBILITY, 6, 1);
-                p.getWorld().spawnParticle(Particle.LARGE_SMOKE, p.getLocation().add(0, 1, 0), 200, 2, 1, 2, 0.02);
-            }
-            case "recall" -> {
-                Location home = p.getRespawnLocation();
-                p.teleport(home != null ? home : getServer().getWorlds().get(0).getSpawnLocation());
-            }
-            case "feather" -> {
-                p.setVelocity(new Vector(0, 1.8, 0));
-                effect(p, PotionEffectType.SLOW_FALLING, 10, 1);
-            }
-            case "storm" -> {
-                Block b = p.getTargetBlockExact(30);
-                if (b == null) { say(p, "Look at a block within 30 blocks."); return; }
-                Location at = b.getLocation().add(0.5, 1, 0.5);
-                b.getWorld().strikeLightningEffect(at);
-                for (Entity x : b.getWorld().getNearbyEntities(at, 3, 3, 3))
-                    if (x instanceof LivingEntity le && !x.equals(p)) le.damage(8, p);
-            }
-            case "guard" -> effect(p, PotionEffectType.RESISTANCE, 10, 2);
-            case "tonic" -> effect(p, PotionEffectType.SPEED, 15, 3);
-            case "miner" -> { effect(p, PotionEffectType.HASTE, 30, 3); effect(p, PotionEffectType.NIGHT_VISION, 30, 1); }
-            case "eye" -> {
-                effect(p, PotionEffectType.NIGHT_VISION, 60, 1);
-                nearby(p, 30).forEach(t -> effect(t, PotionEffectType.GLOWING, 10, 1));
-            }
-            case "icebomb" -> {
-                if (!each(nearby(p, 6), t -> { effect(t, PotionEffectType.SLOWNESS, 6, 4); t.setFreezeTicks(240); })) return;
-            }
-            case "firebomb" -> {
-                if (!each(nearby(p, 6), t -> { t.setFireTicks(120); t.damage(3, p); })) return;
-            }
-            case "gravorb" -> {
-                if (!each(nearby(p, 6), t -> effect(t, PotionEffectType.LEVITATION, 6, 2))) return;
-            }
-            case "ironskin" -> effect(p, PotionEffectType.ABSORPTION, 30, 4);
-            case "tide" -> { effect(p, PotionEffectType.WATER_BREATHING, 60, 1); effect(p, PotionEffectType.DOLPHINS_GRACE, 60, 1); }
-            case "thunder" -> {
-                if (!each(nearby(p, 8), t -> { t.getWorld().strikeLightningEffect(t.getLocation()); t.damage(6, p); })) return;
-            }
-            case "lodestone" -> {
-                for (Entity x : p.getNearbyEntities(15, 15, 15)) if (x instanceof Item) x.teleport(p.getLocation());
-            }
-            case "mend" -> {
-                effect(p, PotionEffectType.REGENERATION, 8, 3);
-                for (Entity x : p.getNearbyEntities(6, 6, 6)) if (x instanceof Player o) effect(o, PotionEffectType.REGENERATION, 8, 2);
-            }
-            case "silencer" -> {
-                if (!(p.getTargetEntity(8) instanceof Player t)) { say(p, "Look at a player within 8 blocks."); return; }
-                silence.put(t.getUniqueId(), System.currentTimeMillis() + 10_000);
-                say(t, "Your cards are silenced for 10s.");
-            }
-            default -> { return; }
-        }
-        it.setAmount(it.getAmount() - 1);
-        p.playSound(p, Sound.BLOCK_BEACON_POWER_SELECT, 1, 1.5f);
-    }
-
-    /* ---------- charms and the charm slot ---------- */
-    private record Charm(String name, String lore, PotionEffectType effect, int level, Material ingredient) {}
-
-    private static final Map<String, Charm> CHARMS = Map.of(
-        "swiftcharm", new Charm("Swift Charm", "Speed while slotted", PotionEffectType.SPEED, 0, Material.SUGAR),
-        "powercharm", new Charm("Power Charm", "Strength while slotted", PotionEffectType.STRENGTH, 0, Material.BLAZE_ROD),
-        "stonecharm", new Charm("Stone Charm", "Resistance while slotted", PotionEffectType.RESISTANCE, 0, Material.IRON_BLOCK),
-        "embercharm", new Charm("Ember Charm", "Fire resistance while slotted", PotionEffectType.FIRE_RESISTANCE, 0, Material.MAGMA_CREAM),
-        "owlcharm", new Charm("Owl Charm", "Night vision while slotted", PotionEffectType.NIGHT_VISION, 0, Material.GOLDEN_CARROT),
-        "heartcharm", new Charm("Heart Charm", "Four extra hearts while slotted", PotionEffectType.HEALTH_BOOST, 1, Material.GOLDEN_APPLE),
-        "cloudcharm", new Charm("Cloud Charm", "No fall damage while slotted", null, 0, Material.FEATHER),
-        "luckcharm", new Charm("Lucky Charm", "Luck while slotted", PotionEffectType.LUCK, 0, Material.EMERALD));
-
-    private final Set<Inventory> charmMenus = new HashSet<>();
-
-    private NamespacedKey charmKey() { return new NamespacedKey(this, "charm_slot"); }
-
-    private ItemStack charm(String id) {
-        Charm c = CHARMS.get(id);
-        return item(c.name(), id, new NamespacedKey(this, "part"), id, c.lore(), "Right-click to slot it");
-    }
-
-    private String charmId(ItemStack it) {
-        if (it == null || !it.hasItemMeta()) return null;
-        String id = it.getItemMeta().getPersistentDataContainer().get(new NamespacedKey(this, "part"), PersistentDataType.STRING);
-        return id != null && CHARMS.containsKey(id) ? id : null;
-    }
-
-    private ItemStack slotted(Player p) {
-        byte[] b = p.getPersistentDataContainer().get(charmKey(), PersistentDataType.BYTE_ARRAY);
-        return b == null ? null : ItemStack.deserializeBytes(b);
-    }
-
-    private void charmTick(Player p) {
-        String id = charmId(slotted(p));
-        if (id == null) return;
-        Charm c = CHARMS.get(id);
-        if (c.effect() != null) effect(p, c.effect(), c.effect() == PotionEffectType.NIGHT_VISION ? 15 : 2, c.level() + 1);
-    }
-
-    private void openCharmSlot(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 9, Component.text("Charm Slot"));
-        for (int i = 0; i < 9; i++) if (i != 4) inv.setItem(i, button(Material.GRAY_STAINED_GLASS_PANE, " "));
-        inv.setItem(4, slotted(p));
-        p.getPersistentDataContainer().remove(charmKey());
-        charmMenus.add(inv);
-        p.openInventory(inv);
-    }
-
-    @EventHandler public void onCharmClick(org.bukkit.event.inventory.InventoryClickEvent e) {
-        if (!charmMenus.contains(e.getView().getTopInventory())) return;
-        int slot = e.getRawSlot();
-        if (e.getClick() == org.bukkit.event.inventory.ClickType.DOUBLE_CLICK || (slot >= 0 && slot < 9 && slot != 4)) e.setCancelled(true);
-    }
-
-    @EventHandler public void onCharmDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
-        if (charmMenus.contains(e.getView().getTopInventory()) && e.getRawSlots().stream().anyMatch(i -> i < 9 && i != 4))
-            e.setCancelled(true);
-    }
-
-    @EventHandler public void onCharmClose(org.bukkit.event.inventory.InventoryCloseEvent e) {
-        if (!charmMenus.remove(e.getInventory()) || !(e.getPlayer() instanceof Player p)) return;
-        ItemStack it = e.getInventory().getItem(4);
-        if (it == null) return;
-        if (charmId(it) != null && it.getAmount() == 1) p.getPersistentDataContainer().set(charmKey(), PersistentDataType.BYTE_ARRAY, it.serializeAsBytes());
-        else give(p, it);
-    }
-
-    @EventHandler public void onCharmFall(EntityDamageEvent e) {
-        if (e.getEntity() instanceof Player p && e.getCause() == EntityDamageEvent.DamageCause.FALL
-                && "cloudcharm".equals(charmId(slotted(p)))) e.setCancelled(true);
-    }
-
-    @EventHandler public void onCharmDeath(PlayerDeathEvent e) {
-        Player p = e.getEntity();
-        ItemStack it = slotted(p);
-        if (it == null || e.getKeepInventory()) return;
-        e.getDrops().add(it);
-        p.getPersistentDataContainer().remove(charmKey());
-    }
 
     /* ---------- Card Blade ---------- */
     private ItemStack gear(Material type, String name, String id, String lore) {
@@ -902,145 +641,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private boolean isGear(ItemStack it, String id) {
         return it != null && it.hasItemMeta()
             && id.equals(it.getItemMeta().getPersistentDataContainer().get(new NamespacedKey(this, "gear"), PersistentDataType.STRING));
-    }
-
-    private ItemStack blade() {
-        ItemStack it = gear(Material.NETHERITE_SWORD, "Card Blade", "blade", "Each hit takes 1s off your card cooldowns");
-        it.addUnsafeEnchantment(Enchantment.SHARPNESS, 6);
-        ItemMeta m = it.getItemMeta();
-        m.setItemModel(new NamespacedKey("cards", "blade"));
-        it.setItemMeta(m);
-        return it;
-    }
-
-    @EventHandler(ignoreCancelled = true) public void onBlade(EntityDamageByEntityEvent e) {
-        if (!(e.getDamager() instanceof Player p) || e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK
-                || !isGear(p.getInventory().getItemInMainHand(), "blade")) return;
-        cooldowns.replaceAll((k, v) -> k.startsWith(p.getUniqueId().toString()) && !k.endsWith("totem") ? v - 1000 : v);
-    }
-
-    /* ---------- Gambler armor set: 25% shorter cooldowns ---------- */
-    private static final Material[] SET = {Material.DIAMOND_HELMET, Material.DIAMOND_CHESTPLATE, Material.DIAMOND_LEGGINGS, Material.DIAMOND_BOOTS};
-
-    private ItemStack gambler(Material type) {
-        String part = type.name().substring(type.name().indexOf('_') + 1).toLowerCase();
-        ItemStack it = gear(type, "Gambler's " + part, "gambler", "Full set: 25% shorter card cooldowns");
-        return it;
-    }
-
-    private boolean fullSet(Player p) {
-        return Arrays.stream(p.getInventory().getArmorContents()).filter(a -> isGear(a, "gambler")).count() == 4;
-    }
-
-    /* ---------- card levels: 10 kills per level, max 5, 5% shorter cooldowns each ---------- */
-    private int cardLevel(Player p, Card c) {
-        return Math.min(5, p.getPersistentDataContainer().getOrDefault(
-            new NamespacedKey(this, "xp_" + c.name().toLowerCase()), PersistentDataType.INTEGER, 0) / 10);
-    }
-
-    @EventHandler public void onCardXp(EntityDeathEvent e) {
-        Player p = e.getEntity().getKiller();
-        if (p == null || equipped(p) == null || e.getEntity().getScoreboardTags().contains("card_dummy")) return;
-        Card c = equipped(p);
-        NamespacedKey key = new NamespacedKey(this, "xp_" + c.name().toLowerCase());
-        int before = cardLevel(p, c);
-        p.getPersistentDataContainer().set(key, PersistentDataType.INTEGER,
-            p.getPersistentDataContainer().getOrDefault(key, PersistentDataType.INTEGER, 0) + 1);
-        if (cardLevel(p, c) > before) say(p, c.title + " reached level " + cardLevel(p, c) + "!");
-    }
-
-    /* ---------- duels: nobody dies, nothing drops ---------- */
-    private final Map<UUID, UUID> challenges = new HashMap<>();
-    private final Map<UUID, UUID> duels = new HashMap<>();
-
-    private void challenge(Player p, Player target) {
-        if (target == null || target.equals(p)) { say(p, "Pick another online player."); return; }
-        challenges.put(target.getUniqueId(), p.getUniqueId());
-        say(target, p.getName() + " challenges you to a card duel. Type /card accept");
-        say(p, "Challenge sent.");
-    }
-
-    private void accept(Player p) {
-        UUID from = challenges.remove(p.getUniqueId());
-        Player other = from == null ? null : getServer().getPlayer(from);
-        if (other == null || duels.containsKey(from) || duels.containsKey(p.getUniqueId())) { say(p, "No duel to accept."); return; }
-        duels.put(from, p.getUniqueId());
-        duels.put(p.getUniqueId(), from);
-        for (Player x : List.of(p, other)) {
-            heal(x, 100);
-            say(x, "Duel started!");
-        }
-    }
-
-    private void endDuel(Player loser) {
-        UUID id = duels.remove(loser.getUniqueId());
-        if (id == null) return;
-        duels.remove(id);
-        Player winner = getServer().getPlayer(id);
-        if (winner == null) return;
-        heal(winner, 100);
-        Bukkit.broadcast(Component.text(winner.getName() + " beat " + loser.getName() + " in a card duel!", NamedTextColor.GOLD));
-    }
-
-    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGH)
-    public void onDuelHit(EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player p) || !duels.containsKey(p.getUniqueId()) || e.getFinalDamage() < p.getHealth()) return;
-        Entity source = e.getDamager();
-        if (source instanceof Projectile shot && shot.getShooter() instanceof Player shooter) source = shooter;
-        if (!source.getUniqueId().equals(duels.get(p.getUniqueId()))) return;
-        e.setCancelled(true);
-        heal(p, 100);
-        endDuel(p);
-    }
-
-    @EventHandler public void onDuelQuit(PlayerQuitEvent e) { endDuel(e.getPlayer()); }
-    @EventHandler public void onDuelDeath(PlayerDeathEvent e) { endDuel(e.getEntity()); }
-
-    /* ---------- boss: The Joker ---------- */
-    private void joker(Location at) {
-        Zombie z = at.getWorld().spawn(at.clone().add(3, 0, 3), Zombie.class, x -> {
-            x.addScoreboardTag("card_joker");
-            x.setAdult();
-            x.setShouldBurnInDay(false);
-            x.customName(Component.text("The Joker", NamedTextColor.GREEN));
-            x.setCustomNameVisible(true);
-            x.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).setBaseValue(200);
-            x.setHealth(200);
-            x.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 0));
-            x.getEquipment().setItemInMainHand(new ItemStack(Material.GOLDEN_SWORD));
-            ItemStack hat = new ItemStack(Material.PAPER);
-            ItemMeta hm = hat.getItemMeta();
-            hm.setItemModel(new NamespacedKey("cards", "joker_hat"));
-            hat.setItemMeta(hm);
-            x.getEquipment().setHelmet(hat);
-            x.getEquipment().setDropChance(EquipmentSlot.HEAD, 0);
-        });
-        new BukkitRunnable() {
-            public void run() {
-                if (!z.isValid() || z.isDead()) { cancel(); return; }
-                if (!(z.getTarget() instanceof Player t)) return;
-                Location mine = z.getLocation();
-                z.teleport(t.getLocation());
-                t.teleport(mine);
-                say(t, "The Joker swapped places with you!");
-            }
-        }.runTaskTimer(this, 100, 120);
-    }
-
-    @EventHandler public void onJoker(EntityDeathEvent e) {
-        LivingEntity dead = e.getEntity();
-        if (dead.getScoreboardTags().contains("card_joker")) {
-            ItemStack loot = shard();
-            loot.setAmount(12);
-            e.getDrops().add(loot);
-            e.setDroppedExp(300);
-        } else if (dead instanceof Zombie && dead.getKiller() != null && dead.getWorld().getTime() >= 13000
-                && !dead.getScoreboardTags().contains("card_dummy")
-                && !dead.getPersistentDataContainer().has(minionKey, PersistentDataType.STRING)
-                && new Random().nextInt(100) == 0) {
-            joker(dead.getLocation());
-            say(dead.getKiller(), "The Joker has appeared!");
-        }
     }
 
     /* ---------- text ---------- */
@@ -1106,7 +706,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private boolean smashing;
 
     private ItemStack mace() {
-        ItemStack it = gear(Material.MACE, "Card Mace", "mace", "Sneak + right-click to leap. Smash to send a shockwave");
+        ItemStack it = gear(Material.MACE, "Card Mace", "mace", "Sneak + right-click to leap. Breaks after one shockwave smash");
         ItemMeta m = it.getItemMeta();
         m.setItemModel(new NamespacedKey("cards", "mace"));
         it.setItemMeta(m);
@@ -1134,6 +734,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             t.setVelocity(new Vector(0, 0.8, 0));
         }
         smashing = false;
+        spend(p);
         p.getWorld().spawnParticle(Particle.END_ROD, e.getEntity().getLocation(), 60, 2, 0.2, 2, 0.05);
     }
 
@@ -1163,10 +764,18 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         return list;
     }
 
-    private void openBook(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 54, Component.text("Card Recipes: click an item"));
-        for (ShapedRecipe r : modRecipes()) inv.addItem(r.getResult());
+    private final Map<Inventory, Integer> pages = new HashMap<>();
+
+    private void openBook(Player p) { openBook(p, 0); }
+
+    private void openBook(Player p, int page) {
+        List<ShapedRecipe> all = modRecipes();
+        Inventory inv = Bukkit.createInventory(null, 54, Component.text("Card Recipes: page " + (page + 1)));
+        for (int i = 0; i < 45 && page * 45 + i < all.size(); i++) inv.setItem(i, all.get(page * 45 + i).getResult());
+        if (page > 0) inv.setItem(45, button(Material.SPECTRAL_ARROW, "Previous page"));
+        if ((page + 1) * 45 < all.size()) inv.setItem(53, button(Material.SPECTRAL_ARROW, "Next page"));
         books.add(inv);
+        pages.put(inv, page);
         p.openInventory(inv);
     }
 
@@ -1197,9 +806,12 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != inv || e.getCurrentItem() == null) return;
         boolean detail = inv.getItem(49) != null && inv.getItem(49).getType() == Material.ARROW;
         int slot = e.getSlot();
+        int page = pages.getOrDefault(inv, 0);
         ItemStack clicked = e.getCurrentItem().clone();
         getServer().getScheduler().runTask(this, () -> {
             if (detail && slot == 49) openBook(p);
+            else if (!detail && slot == 45) openBook(p, page - 1);
+            else if (!detail && slot == 53) openBook(p, page + 1);
             else if (!detail) modRecipes().stream().filter(r -> r.getResult().isSimilar(clicked)).findFirst().ifPresent(r -> openRecipe(p, r));
         });
     }
@@ -1207,112 +819,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onBookDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
         if (books.contains(e.getView().getTopInventory())) e.setCancelled(true);
     }
-    @EventHandler public void onBookClose(org.bukkit.event.inventory.InventoryCloseEvent e) { books.remove(e.getInventory()); }
-
-    /* ---------- Card Bow, Pickaxe and Shield ---------- */
-    private ItemStack cardBow() { return gear(Material.BOW, "Card Bow", "bow", "Arrows burst on impact without breaking blocks"); }
-    private ItemStack cardPick() { return gear(Material.DIAMOND_PICKAXE, "Card Pickaxe", "pickaxe", "Mines a whole ore vein at once"); }
-    private ItemStack cardShield() { return gear(Material.SHIELD, "Card Shield", "shield", "Blocking a hit throws the attacker back"); }
-
-    @EventHandler(ignoreCancelled = true) public void onBowShot(EntityShootBowEvent e) {
-        if (e.getEntity() instanceof Player && isGear(e.getBow(), "bow")) e.getProjectile().addScoreboardTag("card_arrow");
-    }
-
-    @EventHandler public void onBowHit(ProjectileHitEvent e) {
-        if (!e.getEntity().getScoreboardTags().remove("card_arrow")) return;
-        Entity shooter = e.getEntity().getShooter() instanceof Entity x ? x : null;
-        e.getEntity().getWorld().createExplosion(e.getEntity().getLocation(), 2f, false, false, shooter);
-        e.getEntity().remove();
-    }
-
-    private boolean veining;
-
-    @EventHandler(ignoreCancelled = true) public void onVein(org.bukkit.event.block.BlockBreakEvent e) {
-        Player p = e.getPlayer();
-        ItemStack tool = p.getInventory().getItemInMainHand();
-        Material ore = e.getBlock().getType();
-        if (veining || !isGear(tool, "pickaxe") || !ore.name().endsWith("_ORE")) return;
-        veining = true;
-        Deque<Block> open = new ArrayDeque<>(List.of(e.getBlock()));
-        Set<Block> seen = new HashSet<>(open);
-        while (!open.isEmpty() && seen.size() < 32) {
-            Block from = open.poll();
-            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
-                Block b = from.getRelative(x, y, z);
-                if (b.getType() != ore || !seen.add(b)) continue;
-                open.add(b);
-                if (new org.bukkit.event.block.BlockBreakEvent(b, p).callEvent()) b.breakNaturally(tool);
-            }
-        }
-        veining = false;
-    }
-
-    @EventHandler public void onShieldBlock(EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player p) || !p.isBlocking() || !(e.getDamager() instanceof LivingEntity attacker)) return;
-        if (!isGear(p.getInventory().getItemInMainHand(), "shield") && !isGear(p.getInventory().getItemInOffHand(), "shield")) return;
-        Vector away = toward(p.getLocation(), attacker.getLocation(), 1.2).setY(0.4);
-        getServer().getScheduler().runTask(this, () -> attacker.setVelocity(away));
-    }
-
-    /* ---------- quests: rewards are shards and XP, never cards ---------- */
-    private static final EntityType[] QUEST_MOBS = {EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.CREEPER};
-
-    private NamespacedKey questKey(String name) { return new NamespacedKey(this, "quest_" + name); }
-
-    private void quest(Player p) {
-        var data = p.getPersistentDataContainer();
-        if (!data.has(questKey("mob"), PersistentDataType.STRING)) {
-            long ready = data.getOrDefault(questKey("ready"), PersistentDataType.LONG, 0L);
-            if (ready > System.currentTimeMillis()) {
-                say(p, "Next quest in " + (ready - System.currentTimeMillis()) / 60000 + " minutes.");
-                return;
-            }
-            data.set(questKey("mob"), PersistentDataType.STRING, QUEST_MOBS[new Random().nextInt(QUEST_MOBS.length)].name());
-            data.set(questKey("left"), PersistentDataType.INTEGER, 15);
-        }
-        say(p, "Quest: kill " + data.get(questKey("left"), PersistentDataType.INTEGER) + " more "
-            + data.get(questKey("mob"), PersistentDataType.STRING).toLowerCase() + "s.");
-    }
-
-    @EventHandler public void onQuestKill(EntityDeathEvent e) {
-        Player p = e.getEntity().getKiller();
-        if (p == null) return;
-        var data = p.getPersistentDataContainer();
-        String mob = data.get(questKey("mob"), PersistentDataType.STRING);
-        if (mob == null || !e.getEntity().getType().name().equals(mob)) return;
-        int left = data.getOrDefault(questKey("left"), PersistentDataType.INTEGER, 1) - 1;
-        if (left > 0) { data.set(questKey("left"), PersistentDataType.INTEGER, left); return; }
-        data.remove(questKey("mob"));
-        data.set(questKey("ready"), PersistentDataType.LONG, System.currentTimeMillis() + 3_600_000);
-        ItemStack reward = shard();
-        reward.setAmount(4);
-        give(p, reward);
-        p.giveExp(100);
-        say(p, "Quest complete: 4 Card Shards and 100 XP.");
-    }
-
-    /* ---------- library build ---------- */
-    private void library(Player p) {
-        builds.push(new ArrayList<>());
-        Block mid = ahead(p, 9);
-        for (int x = -5; x <= 5; x++) for (int z = -5; z <= 5; z++) {
-            boolean wall = Math.abs(x) == 5 || Math.abs(z) == 5;
-            boolean corner = Math.abs(x) == 5 && Math.abs(z) == 5;
-            set(mid.getRelative(x, -1, z), Material.DARK_OAK_PLANKS);
-            set(mid.getRelative(x, 5, z), Material.SPRUCE_PLANKS);
-            for (int y = 0; y < 5; y++) {
-                boolean door = y < 3 && (x == 0 || z == 0);
-                Material m = !wall || door ? Material.AIR : corner ? Material.DARK_OAK_LOG : y == 3 ? Material.DARK_OAK_PLANKS : Material.BOOKSHELF;
-                set(mid.getRelative(x, y, z), m);
-            }
-        }
-        for (int x : new int[]{-3, 3}) for (int z : new int[]{-3, 3}) set(mid.getRelative(x, 4, z), Material.SEA_LANTERN);
-        set(mid, Material.CARTOGRAPHY_TABLE);
-        mid.getChunk().getPersistentDataContainer().set(spot(mid), PersistentDataType.BYTE, (byte) 1);
-        set(mid.getRelative(2, 0, 2), Material.LECTERN);
-        set(mid.getRelative(-2, 0, -2), Material.ENCHANTING_TABLE);
-        say(p, "Card Library built. /card build undo removes it.");
-    }
+    @EventHandler public void onBookClose(org.bukkit.event.inventory.InventoryCloseEvent e) { books.remove(e.getInventory()); pages.remove(e.getInventory()); }
 
     /* ---------- builds ---------- */
     private final Deque<List<org.bukkit.block.BlockState>> builds = new ArrayDeque<>();
@@ -1369,88 +876,11 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         say(p, "Card Shrine built. /card build undo removes it.");
     }
 
-    private void arena(Player p) {
-        builds.push(new ArrayList<>());
-        Block mid = ahead(p, 16);
-        for (int x = -12; x <= 12; x++) for (int z = -12; z <= 12; z++) {
-            double d = Math.sqrt(x * x + z * z);
-            if (d > 12.5) continue;
-            set(mid.getRelative(x, -1, z), d < 2 ? Material.CRYING_OBSIDIAN : Material.DEEPSLATE_TILES);
-            for (int y = 0; y <= 6; y++) set(mid.getRelative(x, y, z), Material.AIR);
-            boolean gate = Math.abs(x) <= 1;
-            if (d > 11.5 && !gate) {
-                for (int y = 0; y < 3; y++) set(mid.getRelative(x, y, z), Material.DEEPSLATE_BRICKS);
-                if ((x + z) % 5 == 0) set(mid.getRelative(x, 3, z), Material.SOUL_LANTERN);
-            }
-        }
-        say(p, "Dealer Arena built. Use a Dealer Ticket inside to fight.");
-    }
-
     private void undoBuild(Player p) {
         List<org.bukkit.block.BlockState> last = builds.poll();
         if (last == null) { say(p, "Nothing to undo since the last restart."); return; }
         for (int i = last.size() - 1; i >= 0; i--) last.get(i).update(true, false);
         say(p, "Build removed.");
-    }
-
-    /* ---------- recycling ---------- */
-    private ItemStack ticket() { return part("Dealer Ticket", "ticket", "Right-click to summon The Dealer"); }
-
-    private void recycle(Player p) {
-        ItemStack it = p.getInventory().getItemInMainHand();
-        if (!it.hasItemMeta() || !it.getItemMeta().getPersistentDataContainer().has(cardKey, PersistentDataType.STRING)) {
-            say(p, "Hold the card you want to recycle.");
-            return;
-        }
-        boolean up = it.getItemMeta().getPersistentDataContainer().has(upKey, PersistentDataType.BYTE);
-        p.getInventory().setItemInMainHand(null);
-        ItemStack shards = shard();
-        shards.setAmount(up ? 4 : 2);
-        give(p, shards);
-    }
-
-    /* ---------- boss: The Dealer ---------- */
-    private final Map<WitherSkeleton, org.bukkit.boss.BossBar> bosses = new HashMap<>();
-
-    private void boss(Location at) {
-        WitherSkeleton b = at.getWorld().spawn(at.clone().add(3, 0, 3), WitherSkeleton.class, x -> {
-            x.addScoreboardTag("card_boss");
-            x.setPersistent(false);
-            x.customName(Component.text("The Dealer", NamedTextColor.DARK_PURPLE));
-            x.setCustomNameVisible(true);
-            var hp = x.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
-            hp.setBaseValue(300);
-            x.setHealth(300);
-        });
-        var bar = Bukkit.createBossBar("The Dealer", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SOLID);
-        bosses.put(b, bar);
-        new BukkitRunnable() {
-            int ticks = 0;
-            public void run() {
-                if (!b.isValid() || b.isDead()) { bar.removeAll(); bosses.remove(b); cancel(); return; }
-                bar.setProgress(Math.max(0, Math.min(1, b.getHealth() / 300)));
-                bar.removeAll();
-                List<Player> close = b.getWorld().getPlayers().stream().filter(o -> o.getLocation().distanceSquared(b.getLocation()) < 900).toList();
-                close.forEach(bar::addPlayer);
-                if (++ticks % 8 != 0) return;
-                for (Player o : close) {
-                    if (o.getGameMode() == GameMode.CREATIVE || o.getGameMode() == GameMode.SPECTATOR) continue;
-                    switch (new Random().nextInt(3)) {
-                        case 0 -> { o.getWorld().strikeLightningEffect(o.getLocation()); o.damage(6, b); }
-                        case 1 -> o.setVelocity(new Vector(0, 1.1, 0));
-                        default -> o.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 120, 1));
-                    }
-                }
-            }
-        }.runTaskTimer(this, 0, 20);
-    }
-
-    @EventHandler public void onBossDeath(EntityDeathEvent e) {
-        if (!e.getEntity().getScoreboardTags().contains("card_boss")) return;
-        ItemStack cores = core();
-        cores.setAmount(3);
-        e.getDrops().add(cores);
-        e.setDroppedExp(500);
     }
 
     /* ---------- cards 34-35 ---------- */
@@ -1839,6 +1269,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onClickEntity(PlayerInteractEntityEvent e) {
         if (e.getHand() != EquipmentSlot.HAND) return;
         Player p = e.getPlayer();
+        if (p.isSneaking() && (isGear(p.getInventory().getItemInMainHand(), "blade") || isGear(p.getInventory().getItemInMainHand(), "biomeaxe") || isGear(p.getInventory().getItemInMainHand(), "scythe")
+                || isGear(p.getInventory().getItemInMainHand(), "dagger"))) return;
         Card c = equipped(p);
         if (hasFirst(c) && left(p, c.name()) == 0) use(p, false);
     }
@@ -1932,11 +1364,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
-        for (String id : new String[]{"card_blade", "card_mace", "gambler_diamond_helmet", "gambler_diamond_chestplate",
-                "gambler_diamond_leggings", "gambler_diamond_boots"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
-        for (String id : new String[]{"recipe_book", "card_bow", "card_pickaxe", "card_shield"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
         for (String id : CHARMS.keySet()) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
-        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card", "dealer_ticket", "card_compass", "recharge_crystal", "silencer", "soulbinder", "grapple", "cleanse", "smoke", "recall", "mend", "feather", "storm", "guard", "tonic", "miner", "eye", "icebomb", "firebomb", "gravorb", "ironskin", "tide", "thunder", "lodestone"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
+        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card",
+                "soulbinder", "recipe_book", "card_ingot", "card_hilt", "charm_pouch"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
     }
 
     /* ---------- advancements: finish one to earn its card ---------- */
@@ -2059,20 +1489,21 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             mine.set(awakeKey, PersistentDataType.BYTE, (byte) 1);
             it.setAmount(it.getAmount() - 1);
             p.playSound(p, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.6f, 1.4f);
-        } else if ("ticket".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
-            e.setCancelled(true);
-            it.setAmount(it.getAmount() - 1);
-            boss(p.getLocation());
         } else if (charmId(it) != null) {
             e.setCancelled(true);
-            ItemStack old = slotted(p);
-            mine.set(charmKey(), PersistentDataType.BYTE_ARRAY, it.serializeAsBytes());
-            it.setAmount(0);
-            if (old != null) give(p, old);
-            say(p, "Charm slotted.");
-        } else if (GADGETS.contains(data.getOrDefault(new NamespacedKey(this, "part"), PersistentDataType.STRING, ""))) {
+            slotCharm(p, it);
+        } else if ("pouch".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
             e.setCancelled(true);
-            gadget(p, it, data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING));
+            if (charmSlots(p) >= 3) { say(p, "You already have all three charm slots."); return; }
+            mine.set(new NamespacedKey(this, "charm_slots"), PersistentDataType.INTEGER, charmSlots(p) + 1);
+            it.setAmount(it.getAmount() - 1);
+            say(p, "Charm slot unlocked.");
+        } else if ("soulbinder".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
+            e.setCancelled(true);
+            NamespacedKey bound = new NamespacedKey(this, "bound_uses");
+            if (mine.getOrDefault(bound, PersistentDataType.INTEGER, 0) > 0) { say(p, "You are already bound."); return; }
+            mine.set(bound, PersistentDataType.INTEGER, 2);
+            it.setAmount(it.getAmount() - 1);
         } else if ("dual".equals(data.get(new NamespacedKey(this, "part"), PersistentDataType.STRING))) {
             e.setCancelled(true);
             if (mine.has(dualKey, PersistentDataType.BYTE)) { say(p, "You already have two card slots."); return; }
@@ -2108,7 +1539,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void rightClickAbility(PlayerInteractEvent e) {
         Player p = e.getPlayer();
         Card c = equipped(p);
-        if (!hasFirst(c) || (p.isSneaking() && isGear(e.getItem(), "mace"))) return;
+        if (!hasFirst(c) || (p.isSneaking() && (isGear(e.getItem(), "mace") || isGear(e.getItem(), "blade") || isGear(e.getItem(), "biomeaxe") || isGear(e.getItem(), "scythe") || isGear(e.getItem(), "dagger")))) return;
         if (e.getClickedBlock() != null && e.getClickedBlock().getType().isInteractable()) return;
         ItemStack it = e.getItem();
         if (it != null) {
@@ -2155,7 +1586,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void use(Player p, boolean ult) {
         Card c = ult && second(p) != null ? second(p) : equipped(p);
         if (c == null) { say(p, "Equip a card first: hold it and right-click."); return; }
-        if (silenced(p)) return;
         if (ult && !upgraded(p)) { say(p, "Upgrade this card first."); return; }
         String key = c.name() + (ult ? "_UP" : "");
         if (left(p, key) > 0) { say(p, "Ready in " + left(p, key) + "s."); return; }
@@ -2484,6 +1914,465 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 if (x instanceof LivingEntity) { Location up = x.getLocation(); up.setY(center.getY() + 1); x.teleport(up); }
             saved.forEach(st -> st.update(true, false));
         });
+    }
+
+    /* ---------- charms: up to three slots ---------- */
+    private record Charm(String name, String lore, PotionEffectType effect, int level, Material ingredient) {}
+
+    private static final Map<String, Charm> CHARMS = Map.of(
+        "swiftcharm", new Charm("Swift Charm", "Speed while slotted", PotionEffectType.SPEED, 0, Material.SUGAR),
+        "powercharm", new Charm("Power Charm", "Strength while slotted", PotionEffectType.STRENGTH, 0, Material.BLAZE_ROD),
+        "stonecharm", new Charm("Stone Charm", "Resistance while slotted", PotionEffectType.RESISTANCE, 0, Material.IRON_BLOCK),
+        "embercharm", new Charm("Ember Charm", "Fire resistance while slotted", PotionEffectType.FIRE_RESISTANCE, 0, Material.MAGMA_CREAM),
+        "owlcharm", new Charm("Owl Charm", "Night vision while slotted", PotionEffectType.NIGHT_VISION, 0, Material.GOLDEN_CARROT),
+        "heartcharm", new Charm("Heart Charm", "Four extra hearts while slotted", PotionEffectType.HEALTH_BOOST, 1, Material.GOLDEN_APPLE),
+        "cloudcharm", new Charm("Cloud Charm", "No fall damage while slotted", null, 0, Material.FEATHER),
+        "luckcharm", new Charm("Lucky Charm", "Luck while slotted", PotionEffectType.LUCK, 0, Material.EMERALD),
+        "tidecharm", new Charm("Tide Charm", "Water breathing while slotted", PotionEffectType.WATER_BREATHING, 0, Material.NAUTILUS_SHELL),
+        "vampcharm", new Charm("Vampire Charm", "Melee hits heal you while slotted", null, 0, Material.FERMENTED_SPIDER_EYE));
+
+    private static final int[] CHARM_SLOTS = {3, 4, 5};
+    private final Set<Inventory> charmMenus = new HashSet<>();
+
+    private NamespacedKey charmKey(int n) { return new NamespacedKey(this, "charm_slot" + (n == 0 ? "" : n + 1)); }
+
+    private int charmSlots(Player p) {
+        return p.getPersistentDataContainer().getOrDefault(new NamespacedKey(this, "charm_slots"), PersistentDataType.INTEGER, 1);
+    }
+
+    private ItemStack charm(String id) {
+        Charm c = CHARMS.get(id);
+        return item(c.name(), id, new NamespacedKey(this, "part"), id, c.lore(), "Right-click to slot it");
+    }
+
+    private String charmId(ItemStack it) {
+        if (it == null || !it.hasItemMeta()) return null;
+        String id = it.getItemMeta().getPersistentDataContainer().get(new NamespacedKey(this, "part"), PersistentDataType.STRING);
+        return id != null && CHARMS.containsKey(id) ? id : null;
+    }
+
+    private ItemStack slotted(Player p, int n) {
+        byte[] b = p.getPersistentDataContainer().get(charmKey(n), PersistentDataType.BYTE_ARRAY);
+        return b == null ? null : ItemStack.deserializeBytes(b);
+    }
+
+    private boolean wears(Player p, String id) {
+        for (int n = 0; n < 3; n++) if (id.equals(charmId(slotted(p, n)))) return true;
+        return false;
+    }
+
+    private void slotCharm(Player p, ItemStack it) {
+        if (wears(p, charmId(it))) { say(p, "You already have that charm slotted."); return; }
+        for (int n = 0; n < charmSlots(p); n++) {
+            if (slotted(p, n) != null) continue;
+            p.getPersistentDataContainer().set(charmKey(n), PersistentDataType.BYTE_ARRAY, it.asOne().serializeAsBytes());
+            it.setAmount(it.getAmount() - 1);
+            say(p, "Charm slotted.");
+            return;
+        }
+        say(p, "Your charm slots are full. Use /card charm to swap.");
+    }
+
+    private void charmTick(Player p) {
+        for (int n = 0; n < 3; n++) {
+            String id = charmId(slotted(p, n));
+            if (id == null) continue;
+            Charm c = CHARMS.get(id);
+            if (c.effect() != null) effect(p, c.effect(), c.effect() == PotionEffectType.NIGHT_VISION ? 15 : 2, c.level() + 1);
+        }
+    }
+
+    private void openCharmSlot(Player p) {
+        Inventory inv = Bukkit.createInventory(null, 9, Component.text("Charm Slots"));
+        for (int i = 0; i < 9; i++) inv.setItem(i, button(Material.GRAY_STAINED_GLASS_PANE, " "));
+        for (int n = 0; n < 3; n++) {
+            if (n >= charmSlots(p)) { inv.setItem(CHARM_SLOTS[n], button(Material.RED_STAINED_GLASS_PANE, "Locked: use a Charm Pouch")); continue; }
+            inv.setItem(CHARM_SLOTS[n], slotted(p, n));
+            p.getPersistentDataContainer().remove(charmKey(n));
+        }
+        charmMenus.add(inv);
+        p.openInventory(inv);
+    }
+
+    private boolean openSlot(Player p, int raw) { return raw >= 3 && raw < 3 + charmSlots(p); }
+
+    @EventHandler public void onCharmClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+        if (!charmMenus.contains(e.getView().getTopInventory()) || !(e.getWhoClicked() instanceof Player p)) return;
+        int raw = e.getRawSlot();
+        if (e.getClick() == org.bukkit.event.inventory.ClickType.DOUBLE_CLICK || (raw >= 0 && raw < 9 && !openSlot(p, raw))) e.setCancelled(true);
+    }
+
+    @EventHandler public void onCharmDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
+        if (charmMenus.contains(e.getView().getTopInventory()) && e.getWhoClicked() instanceof Player p
+                && e.getRawSlots().stream().anyMatch(i -> i < 9 && !openSlot(p, i))) e.setCancelled(true);
+    }
+
+    @EventHandler public void onCharmClose(org.bukkit.event.inventory.InventoryCloseEvent e) {
+        if (!charmMenus.remove(e.getInventory()) || !(e.getPlayer() instanceof Player p)) return;
+        for (int n = 0; n < charmSlots(p); n++) {
+            ItemStack it = e.getInventory().getItem(CHARM_SLOTS[n]);
+            if (it == null) continue;
+            if (charmId(it) != null && !wears(p, charmId(it))) {
+                p.getPersistentDataContainer().set(charmKey(n), PersistentDataType.BYTE_ARRAY, it.asOne().serializeAsBytes());
+                if (it.getAmount() > 1) give(p, it.asQuantity(it.getAmount() - 1));
+            } else give(p, it);
+        }
+    }
+
+    @EventHandler public void onCharmFall(EntityDamageEvent e) {
+        if (e.getEntity() instanceof Player p && e.getCause() == EntityDamageEvent.DamageCause.FALL && wears(p, "cloudcharm"))
+            e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true) public void onCharmHit(EntityDamageByEntityEvent e) {
+        if (e.getDamager() instanceof Player p && e.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK && wears(p, "vampcharm"))
+            heal(p, 1);
+    }
+
+    @EventHandler public void onCharmDeath(PlayerDeathEvent e) {
+        Player p = e.getEntity();
+        if (e.getKeepInventory()) return;
+        for (int n = 0; n < 3; n++) {
+            ItemStack it = slotted(p, n);
+            if (it == null) continue;
+            e.getDrops().add(it);
+            p.getPersistentDataContainer().remove(charmKey(n));
+        }
+    }
+
+    /* ---------- new materials ---------- */
+    private ItemStack cardIngot() { return part("Card Ingot", "cardingot", "Forged for the Card Blade"); }
+    private ItemStack hilt() { return part("Card Hilt", "hilt", "The grip of the Card Blade"); }
+    private ItemStack pouch() { return part("Charm Pouch", "pouch", "Right-click for another charm slot (max 3)"); }
+
+    /* ---------- Card Blade ---------- */
+    private ItemStack blade() {
+        ItemStack it = gear(Material.NETHERITE_SWORD, "Card Blade", "blade", "Sneak + right-click:");
+        it.addUnsafeEnchantment(Enchantment.SHARPNESS, 6);
+        ItemMeta m = it.getItemMeta();
+        m.setItemModel(new NamespacedKey("cards", "blade"));
+        m.lore(List.of(line("Sneak + right-click:", NamedTextColor.GRAY),
+            line("▸ Ahead: Dash Slash (15s)", NamedTextColor.AQUA), line("▸ Look down: Shockwave (25s)", NamedTextColor.AQUA),
+            line("▸ Look up: Card Storm (45s)", NamedTextColor.AQUA), line("Hits heal and speed up cards, once per 3s", NamedTextColor.GRAY), line("ONE USE: any ability breaks it", NamedTextColor.RED)));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    private boolean ready(Player p, String move, int seconds) {
+        String key = p.getUniqueId() + "blade_" + move;
+        long left = cooldowns.getOrDefault(key, 0L) - System.currentTimeMillis();
+        if (left > 0) { say(p, "Ready in " + (left + 999) / 1000 + "s."); return false; }
+        cooldowns.put(key, System.currentTimeMillis() + seconds * 1000L);
+        return true;
+    }
+
+    private void bladeAbility(Player p) {
+        float pitch = p.getLocation().getPitch();
+        if (pitch > 55) {
+            if (!ready(p, "shock", 25)) return;
+            for (LivingEntity t : nearby(p, 7)) { t.damage(12, p); t.setVelocity(new Vector(0, 1.1, 0)); }
+            p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation(), 150, 4, 0.2, 4, 0.05);
+        } else if (pitch < -55) {
+            if (!ready(p, "storm", 45)) return;
+            repeat(p, 6, 20, () -> nearby(p, 10).forEach(t -> { t.getWorld().strikeLightningEffect(t.getLocation()); t.damage(6, p); }));
+        } else {
+            if (!ready(p, "dash", 15)) return;
+            p.setVelocity(p.getLocation().getDirection().multiply(1.8).setY(0.3));
+            Set<LivingEntity> struck = new HashSet<>();
+            repeat(p, 6, 2, () -> nearby(p, 3).forEach(t -> { if (struck.add(t)) t.damage(14, p); }));
+        }
+        p.playSound(p, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1, 0.7f);
+        spend(p);
+    }
+
+    @EventHandler public void onBladeUse(PlayerInteractEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() == EquipmentSlot.HAND && p.isSneaking() && isGear(e.getItem(), "blade")
+                && (e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) bladeAbility(p);
+    }
+
+    @EventHandler public void onBladeUseOn(PlayerInteractEntityEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() == EquipmentSlot.HAND && p.isSneaking() && isGear(p.getInventory().getItemInMainHand(), "blade")) bladeAbility(p);
+    }
+
+    private final Map<UUID, Long> bladeProc = new HashMap<>();
+
+    @EventHandler(ignoreCancelled = true) public void onBlade(EntityDamageByEntityEvent e) {
+        if (!(e.getDamager() instanceof Player p) || e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                || !isGear(p.getInventory().getItemInMainHand(), "blade")
+                || bladeProc.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis()) return;
+        bladeProc.put(p.getUniqueId(), System.currentTimeMillis() + 3000);
+        heal(p, 2);
+        String own = p.getUniqueId().toString();
+        cooldowns.replaceAll((k, v) -> k.startsWith(own) && !k.contains("blade_") && !k.endsWith("totem") ? v - 1000 : v);
+    }
+
+    /* ---------- Biome Axe: one power per kind of biome ---------- */
+    private ItemStack biomeAxe() {
+        ItemStack it = gear(Material.NETHERITE_AXE, "Biome Axe", "biomeaxe", "Sneak + right-click:");
+        it.addUnsafeEnchantment(Enchantment.SHARPNESS, 5);
+        ItemMeta m = it.getItemMeta();
+        m.setItemModel(new NamespacedKey("cards", "biomeaxe"));
+        m.lore(List.of(line("Sneak + right-click (20s):", NamedTextColor.GRAY),
+            line("▸ Cold: Blizzard", NamedTextColor.AQUA), line("▸ Water: Tidal Wave", NamedTextColor.BLUE),
+            line("▸ Hot or Nether: Inferno", NamedTextColor.RED), line("▸ Forest or swamp: Overgrowth", NamedTextColor.GREEN),
+            line("▸ Anywhere else: Earthquake", NamedTextColor.GOLD), line("ONE USE", NamedTextColor.RED)));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    private boolean matches(String biome, String... words) {
+        return Arrays.stream(words).anyMatch(biome::contains);
+    }
+
+    private void biomePower(Player p) {
+        String key = p.getUniqueId() + "biomeaxe";
+        long left = cooldowns.getOrDefault(key, 0L) - System.currentTimeMillis();
+        if (left > 0) { say(p, "Ready in " + (left + 999) / 1000 + "s."); return; }
+        cooldowns.put(key, System.currentTimeMillis() + 20_000);
+        String biome = p.getLocation().getBlock().getBiome().getKey().getKey();
+        if (matches(biome, "snowy", "frozen", "ice", "jagged_peaks", "grove")) {
+            say(p, "Blizzard!");
+            repeat(p, 8, 20, () -> nearby(p, 8).forEach(t -> {
+                effect(t, PotionEffectType.SLOWNESS, 2, 4); t.setFreezeTicks(200); t.damage(3, p);
+            }));
+        } else if (matches(biome, "ocean", "river", "beach")) {
+            say(p, "Tidal Wave!");
+            nearby(p, 9).forEach(t -> {
+                t.damage(10, p);
+                t.setVelocity(toward(p.getLocation(), t.getLocation(), 1.8).setY(0.7));
+            });
+            effect(p, PotionEffectType.DOLPHINS_GRACE, 15, 2);
+            effect(p, PotionEffectType.WATER_BREATHING, 15, 1);
+        } else if (matches(biome, "desert", "badlands", "savanna", "nether", "crimson", "warped", "soul_sand", "basalt")) {
+            say(p, "Inferno!");
+            effect(p, PotionEffectType.FIRE_RESISTANCE, 12, 1);
+            repeat(p, 6, 20, () -> nearby(p, 8).forEach(t -> { t.setFireTicks(80); t.damage(3, p); }));
+            p.getWorld().spawnParticle(Particle.FLAME, p.getLocation(), 200, 4, 0.5, 4, 0.02);
+        } else if (matches(biome, "forest", "jungle", "taiga", "swamp")) {
+            say(p, "Overgrowth!");
+            nearby(p, 8).forEach(t -> {
+                t.damage(6, p);
+                effect(t, PotionEffectType.SLOWNESS, 6, 7);
+                effect(t, PotionEffectType.POISON, 8, 2);
+            });
+            effect(p, PotionEffectType.REGENERATION, 8, 3);
+        } else {
+            say(p, "Earthquake!");
+            nearby(p, 9).forEach(t -> { t.damage(12, p); t.setVelocity(new Vector(0, 1.1, 0)); });
+            effect(p, PotionEffectType.RESISTANCE, 8, 2);
+        }
+        p.playSound(p, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1, 0.5f);
+        spend(p);
+    }
+
+    @EventHandler public void onAxeUse(PlayerInteractEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() == EquipmentSlot.HAND && p.isSneaking() && isGear(e.getItem(), "biomeaxe")
+                && (e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) {
+            e.setCancelled(true);
+            biomePower(p);
+        }
+    }
+
+    @EventHandler public void onAxeUseOn(PlayerInteractEntityEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() == EquipmentSlot.HAND && p.isSneaking() && isGear(p.getInventory().getItemInMainHand(), "biomeaxe")) biomePower(p);
+    }
+
+    /* ---------- Soul Scythe and Shadow Dagger ---------- */
+    private ItemStack weapon(Material type, String name, String id, int sharpness, String ability) {
+        ItemStack it = gear(type, name, id, "Sneak + right-click:");
+        it.addUnsafeEnchantment(Enchantment.SHARPNESS, sharpness);
+        ItemMeta m = it.getItemMeta();
+        m.setItemModel(new NamespacedKey("cards", id));
+        m.lore(List.of(line("Sneak + right-click:", NamedTextColor.GRAY), line("▸ " + ability, NamedTextColor.AQUA), line("ONE USE", NamedTextColor.RED)));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    private ItemStack scythe() { return weapon(Material.NETHERITE_HOE, "Soul Scythe", "scythe", 8, "Soul Reap: hit all nearby and heal (20s)"); }
+    private ItemStack dagger() { return weapon(Material.NETHERITE_SWORD, "Shadow Dagger", "dagger", 4, "Shadow Step: strike from behind (18s)"); }
+
+    private void weaponPower(Player p, ItemStack held) {
+        boolean reap = isGear(held, "scythe");
+        if (!reap && !isGear(held, "dagger")) return;
+        String key = p.getUniqueId() + (reap ? "scythe" : "dagger");
+        long left = cooldowns.getOrDefault(key, 0L) - System.currentTimeMillis();
+        if (left > 0) { say(p, "Ready in " + (left + 999) / 1000 + "s."); return; }
+        if (reap) {
+            List<LivingEntity> targets = nearby(p, 6);
+            if (targets.isEmpty()) { say(p, "No one in range."); return; }
+            targets.forEach(t -> {
+                t.damage(10, p);
+                effect(t, PotionEffectType.WITHER, 6, 2);
+                heal(p, 3);
+            });
+            p.getWorld().spawnParticle(Particle.SOUL, p.getLocation().add(0, 1, 0), 120, 3, 0.5, 3, 0.05);
+        } else {
+            if (!(p.getTargetEntity(14) instanceof LivingEntity t)) { say(p, "Look at a target within 14 blocks."); return; }
+            Location behind = t.getLocation().subtract(t.getLocation().getDirection().setY(0).normalize());
+            if (behind.getBlock().isPassable()) p.teleport(behind);
+            t.damage(14, p);
+            effect(t, PotionEffectType.BLINDNESS, 6, 1);
+            effect(p, PotionEffectType.INVISIBILITY, 6, 1);
+        }
+        cooldowns.put(key, System.currentTimeMillis() + (reap ? 20_000 : 18_000));
+        p.playSound(p, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1, 0.6f);
+        spend(p);
+    }
+
+    @EventHandler public void onWeaponUse(PlayerInteractEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() != EquipmentSlot.HAND || !p.isSneaking()
+                || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
+        if (isGear(e.getItem(), "scythe") || isGear(e.getItem(), "dagger")) {
+            e.setCancelled(true);
+            weaponPower(p, e.getItem());
+        }
+    }
+
+    @EventHandler public void onWeaponUseOn(PlayerInteractEntityEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() == EquipmentSlot.HAND && p.isSneaking()) weaponPower(p, p.getInventory().getItemInMainHand());
+    }
+
+    /* ---------- weapons are single use and made by ritual ---------- */
+    private static final int RITUAL_SECONDS = 20 * 60;
+    private static final long RITUAL_COOLDOWN = 2 * 60 * 60 * 1000L;
+    private org.bukkit.boss.BossBar ritualBar;
+
+    private void spend(Player p) {
+        ItemStack it = p.getInventory().getItemInMainHand();
+        it.setAmount(it.getAmount() - 1);
+        p.playSound(p, Sound.ENTITY_ITEM_BREAK, 1, 1);
+    }
+
+    private ItemStack weaponFor(String id) {
+        return switch (id) {
+            case "mace" -> mace();
+            case "blade" -> blade();
+            case "biomeaxe" -> biomeAxe();
+            case "scythe" -> scythe();
+            case "dagger" -> dagger();
+            default -> null;
+        };
+    }
+
+    // Each entry is a sample item with the amount needed
+    private List<ItemStack> costOf(String id) {
+        return switch (id) {
+            case "mace" -> List.of(core().asQuantity(2), shard().asQuantity(2), new ItemStack(Material.MACE));
+            case "blade" -> List.of(cardIngot().asQuantity(3), hilt(), new ItemStack(Material.NETHERITE_SWORD));
+            case "biomeaxe" -> List.of(cardIngot().asQuantity(2), hilt(), new ItemStack(Material.NETHERITE_AXE));
+            case "scythe" -> List.of(cardIngot().asQuantity(2), hilt(), new ItemStack(Material.NETHERITE_HOE));
+            case "dagger" -> List.of(cardIngot(), hilt(), new ItemStack(Material.IRON_SWORD));
+            default -> null;
+        };
+    }
+
+    private boolean custom(ItemStack it) {
+        return it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().getKeys().stream()
+            .anyMatch(k -> k.getNamespace().equals("cardmod"));
+    }
+
+    private boolean fits(ItemStack have, ItemStack want) {
+        if (have == null || have.isEmpty()) return false;
+        return custom(want) ? have.isSimilar(want) : have.getType() == want.getType() && !custom(have);
+    }
+
+    private void startRitual(Player p, String id) {
+        List<ItemStack> cost = costOf(id);
+        if (cost == null) {
+            say(p, "Look at a Card Workbench and type /card ritual <mace|blade|biomeaxe|scythe|dagger>");
+            for (String w : new String[]{"mace", "blade", "biomeaxe", "scythe", "dagger"}) {
+                String needs = String.join(", ", costOf(w).stream().map(c -> c.getAmount() + "x "
+                    + (custom(c) ? net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c.getItemMeta().displayName())
+                        : c.getType().name().toLowerCase().replace('_', ' '))).toList());
+                say(p, w + ": " + needs);
+            }
+            return;
+        }
+        if (getConfig().contains("ritual.weapon")) { say(p, "A ritual is already running."); return; }
+        long wait = getConfig().getLong("ritual_next") - System.currentTimeMillis();
+        if (wait > 0) { say(p, "Rituals are cooling down for " + (wait / 60000 + 1) + " more minutes."); return; }
+        Block altar = p.getTargetBlockExact(6);
+        if (!isBench(altar)) { say(p, "Look at a Card Workbench."); return; }
+        ItemStack[] inv = p.getInventory().getStorageContents();
+        for (ItemStack want : cost) {
+            int found = 0;
+            for (ItemStack have : inv) if (fits(have, want)) found += have.getAmount();
+            if (found < want.getAmount()) { say(p, "You're missing ingredients. Type /card ritual to see them."); return; }
+        }
+        List<ItemStack> taken = new ArrayList<>();
+        for (ItemStack want : cost) {
+            int need = want.getAmount();
+            for (ItemStack have : inv) {
+                if (need == 0 || !fits(have, want)) continue;
+                int n = Math.min(need, have.getAmount());
+                taken.add(have.asQuantity(n));
+                have.setAmount(have.getAmount() - n);
+                need -= n;
+            }
+        }
+        p.getInventory().setStorageContents(inv);
+        getConfig().set("ritual.weapon", id);
+        getConfig().set("ritual.world", altar.getWorld().getName());
+        getConfig().set("ritual.x", altar.getX());
+        getConfig().set("ritual.y", altar.getY());
+        getConfig().set("ritual.z", altar.getZ());
+        getConfig().set("ritual.left", RITUAL_SECONDS);
+        getConfig().set("ritual.items", taken);
+        saveConfig();
+        Bukkit.broadcast(Component.text(p.getName() + " started a weapon ritual at x " + altar.getX() + ", y " + altar.getY()
+            + ", z " + altar.getZ() + ". It finishes in 20 minutes.", NamedTextColor.LIGHT_PURPLE));
+        runRitual();
+    }
+
+    private void runRitual() {
+        World w = getServer().getWorld(getConfig().getString("ritual.world", ""));
+        if (w == null) return;
+        int x = getConfig().getInt("ritual.x"), y = getConfig().getInt("ritual.y"), z = getConfig().getInt("ritual.z");
+        String id = getConfig().getString("ritual.weapon");
+        ritualBar = Bukkit.createBossBar("Weapon ritual", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SEGMENTED_20);
+        new BukkitRunnable() {
+            public void run() {
+                int left = getConfig().getInt("ritual.left") - 1;
+                Location at = new Location(w, x + 0.5, y + 1.2, z + 0.5);
+                boolean loaded = w.isChunkLoaded(x >> 4, z >> 4);
+                if (loaded && !isBench(w.getBlockAt(x, y, z))) {
+                    for (Object o : getConfig().getList("ritual.items", List.of())) if (o instanceof ItemStack it) w.dropItemNaturally(at, it);
+                    Bukkit.broadcast(Component.text("The weapon ritual was broken!", NamedTextColor.RED));
+                    end(false);
+                    return;
+                }
+                if (left <= 0) {
+                    var drop = w.dropItem(at, weaponFor(id));
+                    drop.setUnlimitedLifetime(true);
+                    drop.setInvulnerable(true);
+                    w.strikeLightningEffect(at);
+                    Bukkit.broadcast(Component.text("The weapon ritual is complete!", NamedTextColor.GOLD));
+                    end(true);
+                    return;
+                }
+                getConfig().set("ritual.left", left);
+                if (left % 30 == 0) saveConfig();
+                ritualBar.setTitle("Weapon ritual " + left / 60 + ":" + String.format("%02d", left % 60));
+                ritualBar.setProgress(Math.min(1, left / (double) RITUAL_SECONDS));
+                ritualBar.removeAll();
+                for (Player p : w.getPlayers()) if (p.getLocation().distanceSquared(at) < 48 * 48) ritualBar.addPlayer(p);
+                if (loaded) w.spawnParticle(Particle.END_ROD, at, 30, 1.5, 1, 1.5, 0.02);
+            }
+            private void end(boolean finished) {
+                ritualBar.removeAll();
+                ritualBar = null;
+                getConfig().set("ritual", null);
+                if (finished) getConfig().set("ritual_next", System.currentTimeMillis() + RITUAL_COOLDOWN);
+                saveConfig();
+                cancel();
+            }
+        }.runTaskTimer(this, 20, 20);
     }
 
 }
