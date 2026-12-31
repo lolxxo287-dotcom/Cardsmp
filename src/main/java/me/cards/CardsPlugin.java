@@ -925,7 +925,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private ItemStack gambler(Material type) {
         String part = type.name().substring(type.name().indexOf('_') + 1).toLowerCase();
         ItemStack it = gear(type, "Gambler's " + part, "gambler", "Full set: 25% shorter card cooldowns");
-        it.addUnsafeEnchantment(Enchantment.PROTECTION, 3);
         return it;
     }
 
