@@ -5,4 +5,4 @@ api-version: '1.21.11'
 commands:
   card:
     description: Card mod
-    usage: "/card give <name> [player] | list | menu | abilities [card] | recipes | charm | swap | use | ult | third | tasks | unequip | owners | ritual [weapon] | reset <card|all> | giveall | awaken | dummy [remove] | build <shrine|undo>"
+    usage: "/card give <name> [player] | list | menu | abilities [card] | recipes | charm | swap | use | ult | third | tasks | unequip | owners | legends | ritual [weapon] | reset <card|weapon|all> | giveall | awaken | dummy [remove] | build <shrine|undo>"
