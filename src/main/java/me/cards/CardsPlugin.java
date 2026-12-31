@@ -107,6 +107,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             for (Player p : getServer().getOnlinePlayers()) {
                 charmTick(p);
                 weaponTick(p);
+                refreshMaterials(p);
                 royalTick(p);
                 Card c = equipped(p);
                 if (c == null) continue;
@@ -2632,6 +2633,19 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 cancel();
             }
         }.runTaskTimer(this, 0, 1);
+    }
+
+    // Recipes need an exact match, so swap materials from older versions for current ones
+    private void refreshMaterials(Player p) {
+        Map<String, ItemStack> current = Map.of("shard", shard(), "core", core(), "cardingot", cardIngot(), "hilt", hilt());
+        ItemStack[] items = p.getInventory().getContents();
+        for (int i = 0; i < items.length; i++) {
+            ItemStack it = items[i];
+            if (it == null || !it.hasItemMeta()) continue;
+            String id = it.getItemMeta().getPersistentDataContainer().get(new NamespacedKey(this, "part"), PersistentDataType.STRING);
+            ItemStack fresh = id == null ? null : current.get(id);
+            if (fresh != null && !it.isSimilar(fresh)) p.getInventory().setItem(i, fresh.asQuantity(it.getAmount()));
+        }
     }
 
 }
