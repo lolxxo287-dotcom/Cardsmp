@@ -725,6 +725,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         ItemStack it = gear(Material.MACE, "Card Mace", "mace", "Sneak + right-click to leap. Smash from a leap to send a shockwave");
         ItemMeta m = it.getItemMeta();
         m.setItemModel(new NamespacedKey("cards", "mace"));
+        List<Component> lore = new ArrayList<>(m.lore());
+        lore.addAll(altLore("mace"));
+        m.lore(lore);
         it.setItemMeta(m);
         return it;
     }
@@ -733,6 +736,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Player p = e.getPlayer();
         if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)
                 || !p.isSneaking() || !isGear(e.getItem(), "mace")) return;
+        if (altPower(p, "mace")) return;
         String key = p.getUniqueId() + "mace";
         if (cooldowns.getOrDefault(key, 0L) > System.currentTimeMillis()) return;
         cooldowns.put(key, System.currentTimeMillis() + 10_000);
@@ -1282,6 +1286,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     // Right-clicking directly on a target
     @EventHandler public void onClickEntity(PlayerInteractEntityEvent e) {
+        if (e.getPlayer().isSneaking() && weaponId(e.getPlayer().getInventory().getItemInMainHand()) != null) return;
         if (e.getHand() != EquipmentSlot.HAND) return;
         Player p = e.getPlayer();
         if (p.isSneaking() && (isGear(p.getInventory().getItemInMainHand(), "blade") || isGear(p.getInventory().getItemInMainHand(), "biomeaxe") || isGear(p.getInventory().getItemInMainHand(), "scythe")
@@ -1553,6 +1558,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     // First ability: right-click with empty hand (on a block), sword, axe, pickaxe or mace
     private void rightClickAbility(PlayerInteractEvent e) {
+        if (e.getPlayer().isSneaking() && weaponId(e.getItem()) != null) return;
         Player p = e.getPlayer();
         Card c = equipped(p);
         if (!hasFirst(c) || (p.isSneaking() && (isGear(e.getItem(), "mace") || isGear(e.getItem(), "blade") || isGear(e.getItem(), "biomeaxe") || isGear(e.getItem(), "scythe") || isGear(e.getItem(), "dagger")))) return;
@@ -2201,7 +2207,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         it.addUnsafeEnchantment(Enchantment.SHARPNESS, sharpness);
         ItemMeta m = it.getItemMeta();
         m.setItemModel(new NamespacedKey("cards", id));
-        m.lore(List.of(line("Sneak + right-click:", NamedTextColor.GRAY), line("▸ " + ability, NamedTextColor.AQUA), line("ONE OF A KIND", NamedTextColor.RED)));
+        List<Component> lore = new ArrayList<>(List.of(line("Sneak + right-click:", NamedTextColor.GRAY), line("▸ Ahead: " + ability, NamedTextColor.AQUA)));
+        lore.addAll(altLore(id));
+        lore.add(line("ONE OF A KIND", NamedTextColor.RED));
+        m.lore(lore);
         it.setItemMeta(m);
         return it;
     }
@@ -2212,6 +2221,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void weaponPower(Player p, ItemStack held) {
         boolean reap = isGear(held, "scythe");
         if (!reap && !isGear(held, "dagger")) return;
+        if (altPower(p, weaponId(held))) return;
         String key = p.getUniqueId() + (reap ? "scythe" : "dagger");
         long left = cooldowns.getOrDefault(key, 0L) - System.currentTimeMillis();
         if (left > 0) { say(p, "Ready in " + (left + 999) / 1000 + "s."); return; }
@@ -2263,6 +2273,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             case "biomeaxe" -> biomeAxe();
             case "scythe" -> scythe();
             case "dagger" -> dagger();
+            case "hammer" -> hammer();
+            case "dragonfall" -> dragonfall();
             default -> null;
         };
     }
@@ -2274,6 +2286,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             case "blade" -> List.of(cardIngot().asQuantity(3), hilt(), new ItemStack(Material.NETHERITE_SWORD));
             case "biomeaxe" -> List.of(cardIngot().asQuantity(2), hilt(), new ItemStack(Material.NETHERITE_AXE));
             case "scythe" -> List.of(cardIngot().asQuantity(2), hilt(), new ItemStack(Material.NETHERITE_HOE));
+            case "hammer" -> List.of(cardIngot().asQuantity(3), hilt(), new ItemStack(Material.ANVIL));
+            case "dragonfall" -> List.of(new ItemStack(Material.DRAGON_EGG), blade()); // blade() stands for any legendary
             case "dagger" -> List.of(cardIngot(), hilt(), new ItemStack(Material.IRON_SWORD));
             default -> null;
         };
@@ -2286,16 +2300,17 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     private boolean fits(ItemStack have, ItemStack want) {
         if (have == null || have.isEmpty()) return false;
+        if (weaponId(want) != null) return weaponId(have) != null && !weaponId(have).equals("dragonfall");
         return custom(want) ? have.isSimilar(want) : have.getType() == want.getType() && !custom(have);
     }
 
     private void startRitual(Player p, String id) {
         List<ItemStack> cost = costOf(id);
         if (cost == null) {
-            say(p, "Look at a Card Workbench and type /card ritual <mace|blade|biomeaxe|scythe|dagger>");
-            for (String w : new String[]{"mace", "blade", "biomeaxe", "scythe", "dagger"}) {
+            say(p, "Look at a Card Workbench and type /card ritual <mace|blade|biomeaxe|scythe|dagger|hammer|dragonfall>");
+            for (String w : WEAPONS) {
                 String needs = String.join(", ", costOf(w).stream().map(c -> c.getAmount() + "x "
-                    + (custom(c) ? net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c.getItemMeta().displayName())
+                    + (weaponId(c) != null ? "any other legendary" : custom(c) ? net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c.getItemMeta().displayName())
                         : c.getType().name().toLowerCase().replace('_', ' '))).toList());
                 say(p, w + ": " + needs);
             }
@@ -2358,6 +2373,11 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 if (left <= 0) {
                     var drop = w.dropItem(at, weaponFor(id));
                     getConfig().set("forged." + id, "forged");
+                    for (Object o : getConfig().getList("ritual.items", List.of()))
+                        if (o instanceof ItemStack used && weaponId(used) != null) {
+                            getConfig().set("forged." + weaponId(used), "consumed");
+                            getConfig().set("holder." + weaponId(used), null);
+                        }
                     drop.setUnlimitedLifetime(true);
                     drop.setInvulnerable(true);
                     w.strikeLightningEffect(at);
@@ -2385,7 +2405,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     /* ---------- legendary weapons: one of each, and they grow with kills ---------- */
-    private static final String[] WEAPONS = {"mace", "blade", "biomeaxe", "scythe", "dagger"};
+    private static final String[] WEAPONS = {"mace", "blade", "biomeaxe", "scythe", "dagger", "hammer", "dragonfall"};
 
     private String weaponId(ItemStack it) {
         if (it == null || !it.hasItemMeta()) return null;
@@ -2447,10 +2467,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void legends(CommandSender to) {
         to.sendMessage(title("✦ Legendary Weapons", NamedTextColor.GOLD));
         for (String id : WEAPONS) {
-            String name = switch (id) { case "mace" -> "Card Mace"; case "blade" -> "Card Blade"; case "biomeaxe" -> "Biome Axe";
-                case "scythe" -> "Soul Scythe"; default -> "Shadow Dagger"; };
+            String name = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(weaponFor(id).getItemMeta().displayName());
             String holder = getConfig().getString("holder." + id);
             String status = id.equals(getConfig().getString("ritual.weapon")) ? "being forged now"
+                : "consumed".equals(getConfig().getString("forged." + id)) ? "consumed to forge Dragonfall"
                 : holder != null ? "last held by " + holder.split("\\|")[0] + " (" + holder.split("\\|")[1] + ")"
                 : getConfig().contains("forged." + id) ? "forged, not picked up" : "not yet forged";
             to.sendMessage(line("  " + name + ": " + status, NamedTextColor.AQUA));
@@ -2646,6 +2666,133 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             ItemStack fresh = id == null ? null : current.get(id);
             if (fresh != null && !it.isSimilar(fresh)) p.getInventory().setItem(i, fresh.asQuantity(it.getAmount()));
         }
+    }
+
+    /* ---------- Thunder Hammer and Dragonfall ---------- */
+    private ItemStack heavy(Material type, String name, String id, double damage, double speed, int sharpness, String ability) {
+        ItemStack it = weapon(type, name, id, sharpness, ability);
+        ItemMeta m = it.getItemMeta();
+        // the player's own 1 damage and 4 attack speed are added on top of these
+        m.addAttributeModifier(org.bukkit.attribute.Attribute.ATTACK_DAMAGE, new org.bukkit.attribute.AttributeModifier(
+            new NamespacedKey(this, "damage"), damage - 1, org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.MAINHAND));
+        m.addAttributeModifier(org.bukkit.attribute.Attribute.ATTACK_SPEED, new org.bukkit.attribute.AttributeModifier(
+            new NamespacedKey(this, "speed"), speed - 4, org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.MAINHAND));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    private ItemStack hammer() { return heavy(Material.NETHERITE_PICKAXE, "Thunder Hammer", "hammer", 9, 0.9, 3, "Thunder Slam: lightning and a launch (25s)"); }
+    private ItemStack dragonfall() { return heavy(Material.NETHERITE_SWORD, "Dragonfall", "dragonfall", 9.5, 1.6, 10, "Dragon's Wrath: huge blast around you (30s)"); }
+
+    private void heavyPower(Player p, ItemStack held) {
+        String id = weaponId(held);
+        boolean dragon = "dragonfall".equals(id);
+        if (!dragon && !"hammer".equals(id)) return;
+        if (altPower(p, id)) return;
+        String key = p.getUniqueId() + id;
+        long left = cooldowns.getOrDefault(key, 0L) - System.currentTimeMillis();
+        if (left > 0) { say(p, "Ready in " + (left + 999) / 1000 + "s."); return; }
+        cooldowns.put(key, System.currentTimeMillis() + (dragon ? 30_000 : 25_000));
+        for (LivingEntity t : nearby(p, dragon ? 10 : 7)) {
+            if (dragon) {
+                t.damage(22, p);
+                effect(t, PotionEffectType.WITHER, 8, 2);
+            } else {
+                t.getWorld().strikeLightningEffect(t.getLocation());
+                t.damage(13, p);
+                effect(t, PotionEffectType.SLOWNESS, 6, 3);
+            }
+            t.setVelocity(new Vector(0, dragon ? 1.3 : 0.9, 0));
+        }
+        if (dragon) {
+            effect(p, PotionEffectType.STRENGTH, 10, 2);
+            effect(p, PotionEffectType.RESISTANCE, 10, 2);
+            p.getWorld().spawnParticle(Particle.REVERSE_PORTAL, p.getLocation().add(0, 1, 0), 400, 5, 1, 5, 0.1);
+            p.playSound(p, Sound.ENTITY_ENDER_DRAGON_GROWL, 1, 1);
+        } else p.playSound(p, Sound.BLOCK_ANVIL_LAND, 1, 0.6f);
+    }
+
+    @EventHandler public void onHeavyUse(PlayerInteractEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() != EquipmentSlot.HAND || !p.isSneaking()
+                || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
+        String id = weaponId(e.getItem());
+        if ("hammer".equals(id) || "dragonfall".equals(id)) {
+            e.setCancelled(true);
+            heavyPower(p, e.getItem());
+        }
+    }
+
+    @EventHandler public void onHeavyUseOn(PlayerInteractEntityEvent e) {
+        Player p = e.getPlayer();
+        if (e.getHand() == EquipmentSlot.HAND && p.isSneaking()) heavyPower(p, p.getInventory().getItemInMainHand());
+    }
+
+    /* ---------- extra abilities: look up or down while using ---------- */
+    private List<Component> altLore(String id) {
+        String[] names = switch (id) {
+            case "mace" -> new String[]{"Sky Breaker", "Iron Stance"};
+            case "scythe" -> new String[]{"Death Mark", "Soul Harvest"};
+            case "dagger" -> new String[]{"Smoke Veil", "Fan of Knives"};
+            case "hammer" -> new String[]{"Storm Call", "Anvil Guard"};
+            case "dragonfall" -> new String[]{"Dragon Flight", "Dragon Breath"};
+            default -> null;
+        };
+        if (names == null) return List.of();
+        return List.of(line("▸ Look up: " + names[0], NamedTextColor.AQUA), line("▸ Look down: " + names[1], NamedTextColor.AQUA));
+    }
+
+    // Returns true when the player is aiming up or down, so the normal ability is skipped
+    private boolean altPower(Player p, String id) {
+        float pitch = p.getLocation().getPitch();
+        if (Math.abs(pitch) <= 55) return false;
+        boolean up = pitch < 0;
+        String key = p.getUniqueId() + id + (up ? "_up" : "_down");
+        long left = cooldowns.getOrDefault(key, 0L) - System.currentTimeMillis();
+        if (left > 0) { say(p, "Ready in " + (left + 999) / 1000 + "s."); return true; }
+        cooldowns.put(key, System.currentTimeMillis() + ("dragonfall".equals(id) ? 40_000 : 30_000));
+        switch (id) {
+            case "mace" -> {
+                if (up) nearby(p, 7).forEach(t -> { t.damage(8, p); t.setVelocity(new Vector(0, 1.5, 0)); });
+                else { effect(p, PotionEffectType.RESISTANCE, 8, 3); effect(p, PotionEffectType.ABSORPTION, 15, 3); }
+            }
+            case "scythe" -> {
+                if (up) nearby(p, 12).forEach(t -> {
+                    effect(t, PotionEffectType.GLOWING, 10, 1);
+                    effect(t, PotionEffectType.WEAKNESS, 8, 2);
+                    effect(t, PotionEffectType.WITHER, 8, 1);
+                });
+                else {
+                    int souls = Math.max(1, Math.min(4, nearby(p, 8).size()));
+                    effect(p, PotionEffectType.STRENGTH, 10, Math.min(3, souls));
+                    effect(p, PotionEffectType.ABSORPTION, 15, souls);
+                }
+            }
+            case "dagger" -> {
+                if (up) { effect(p, PotionEffectType.INVISIBILITY, 8, 1); effect(p, PotionEffectType.SPEED, 8, 3); }
+                else nearby(p, 6).forEach(t -> { t.damage(9, p); effect(t, PotionEffectType.POISON, 6, 2); });
+            }
+            case "hammer" -> {
+                if (up) repeat(p, 6, 20, () -> nearby(p, 10).forEach(t -> { t.getWorld().strikeLightningEffect(t.getLocation()); t.damage(5, p); }));
+                else {
+                    effect(p, PotionEffectType.RESISTANCE, 8, 3);
+                    nearby(p, 7).forEach(t -> effect(t, PotionEffectType.SLOWNESS, 6, 6));
+                }
+            }
+            case "dragonfall" -> {
+                if (up) {
+                    p.setVelocity(p.getLocation().getDirection().setY(0).multiply(1.2).setY(2));
+                    leaping.add(p.getUniqueId());
+                    later(1, () -> effect(p, PotionEffectType.SLOW_FALLING, 10, 1));
+                } else repeat(p, 8, 20, () -> {
+                    p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 0.5, 0), 150, 4, 0.3, 4, 0.02);
+                    nearby(p, 7).forEach(t -> t.damage(6, p));
+                });
+            }
+            default -> { }
+        }
+        p.playSound(p, Sound.BLOCK_BEACON_ACTIVATE, 1, 1.4f);
+        return true;
     }
 
 }
