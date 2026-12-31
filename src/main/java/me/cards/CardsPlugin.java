@@ -70,9 +70,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("awaken_card", awaken(), new String[]{" S ", "CNC", " S "},
             Map.of('S', new RecipeChoice.ExactChoice(shard), 'C', new RecipeChoice.ExactChoice(core),
                    'N', new RecipeChoice.MaterialChoice(Material.NETHER_STAR)));
-        recipe("card_workbench", workbench(), new String[]{"SSS", "ITI", "III"},
-            Map.of('S', new RecipeChoice.ExactChoice(shard), 'I', new RecipeChoice.MaterialChoice(Material.IRON_INGOT),
-                   'T', new RecipeChoice.MaterialChoice(Material.CRAFTING_TABLE)));
         recipe("dual_card", dual(), new String[]{"DCD", "S S", "DCD"},
             Map.of('D', new RecipeChoice.MaterialChoice(Material.DIAMOND), 'C', new RecipeChoice.ExactChoice(core),
                    'S', new RecipeChoice.ExactChoice(shard)));
@@ -97,6 +94,21 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         recipe("charm_pouch", pouch(), new String[]{"LLL", "SCS", "LLL"},
             Map.of('L', new RecipeChoice.MaterialChoice(Material.LEATHER), 'S', new RecipeChoice.ExactChoice(shard),
                    'C', new RecipeChoice.ExactChoice(core)));
+        legend("mace", new String[]{" C ", "SMS", " C "}, Map.of('C', new RecipeChoice.ExactChoice(core),
+            'S', new RecipeChoice.ExactChoice(shard), 'M', new RecipeChoice.MaterialChoice(Material.MACE)));
+        legend("blade", new String[]{" I ", "IWI", " H "}, Map.of('I', new RecipeChoice.ExactChoice(ingot),
+            'W', new RecipeChoice.MaterialChoice(Material.NETHERITE_SWORD), 'H', new RecipeChoice.ExactChoice(hilt)));
+        legend("biomeaxe", new String[]{"IAI", " H "}, Map.of('I', new RecipeChoice.ExactChoice(ingot),
+            'A', new RecipeChoice.MaterialChoice(Material.NETHERITE_AXE), 'H', new RecipeChoice.ExactChoice(hilt)));
+        legend("scythe", new String[]{"IIR", " H "}, Map.of('I', new RecipeChoice.ExactChoice(ingot),
+            'R', new RecipeChoice.MaterialChoice(Material.NETHERITE_HOE), 'H', new RecipeChoice.ExactChoice(hilt)));
+        legend("dagger", new String[]{"I", "W", "H"}, Map.of('I', new RecipeChoice.ExactChoice(ingot),
+            'W', new RecipeChoice.MaterialChoice(Material.IRON_SWORD), 'H', new RecipeChoice.ExactChoice(hilt)));
+        legend("hammer", new String[]{"III", " A ", " H "}, Map.of('I', new RecipeChoice.ExactChoice(ingot),
+            'A', new RecipeChoice.MaterialChoice(Material.ANVIL), 'H', new RecipeChoice.ExactChoice(hilt)));
+        legend("dragonfall", new String[]{"E", "L"}, Map.of('E', new RecipeChoice.MaterialChoice(Material.DRAGON_EGG),
+            'L', new RecipeChoice.MaterialChoice(Material.MACE, Material.NETHERITE_SWORD, Material.NETHERITE_AXE,
+                Material.NETHERITE_HOE, Material.NETHERITE_PICKAXE)));
         loadAdvancements();
         getServer().getScheduler().runTaskTimer(this, this::endTick, 40, 20);
         if (getConfig().contains("ritual.weapon")) runRitual();
@@ -114,9 +126,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 if (awakened(p)) p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 4, 0.4, 0.6, 0.4, 0.01);
                 if (has(p, Card.HASTE)) p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 40, 1));
                 long left = left(p, c.name());
-                long ult = left(p, (second(p) != null ? second(p) : c).name() + "_UP");
+                long ult = left(p, c.name() + "_UP");
                 p.sendActionBar(Component.text(String.valueOf(c.icon), NamedTextColor.WHITE)
-                    .append(Component.text(" " + c.title + (second(p) != null ? " + " + second(p).title : "") + (other(p) != null ? " [" + cardOf(other(p)).title + "]" : "") + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY")
+                    .append(Component.text(" " + c.title + (other(p) != null ? " [" + cardOf(other(p)).title + "]" : "") + (upgraded(p) ? " ★" : "") + (left > 0 ? "  " + left + "s" : "  READY")
                         + (upgraded(p) ? "  |  ★ " + (ult > 0 ? ult + "s" : "READY") : "")
                         + (awakened(p) ? "  |  ✦ " + (left(p, c.name() + "_3") > 0 ? left(p, c.name() + "_3") + "s" : "READY") : ""),
                         upgraded(p) ? NamedTextColor.GOLD : NamedTextColor.AQUA)));
@@ -138,7 +150,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         new ArrayList<>(menus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(charmMenus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(books).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
-        new ArrayList<>(benches).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         if (ritualBar != null) { saveConfig(); ritualBar.removeAll(); }
         if (voidBar != null) voidBar.removeAll();
         minions.forEach(Entity::remove);
@@ -212,7 +223,14 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     /* ---------- command ---------- */
-    @Override public boolean onCommand(CommandSender s, Command cmd, String label, String[] a) {
+    @Override public boolean onCommand(CommandSender s, Command cmd, String label, String[] raw) {
+        String[] args = raw;
+        if (!cmd.getName().equals("card")) {
+            args = new String[raw.length + 1];
+            args[0] = cmd.getName().substring(4);
+            System.arraycopy(raw, 0, args, 1, raw.length);
+        }
+        final String[] a = args;
         if (a.length == 1 && a[0].equalsIgnoreCase("unequip") && s instanceof Player p) {
             Card c = equipped(p);
             if (c != null) {
@@ -221,7 +239,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 p.getPersistentDataContainer().remove(cardKey);
                 p.getPersistentDataContainer().remove(upKey);
                 p.getPersistentDataContainer().remove(awakeKey);
-                p.getPersistentDataContainer().remove(fuseKey);
             }
             return true;
         }
@@ -247,7 +264,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("recipes") && s instanceof Player p) { openBook(p); return true; }
-        if (a.length >= 1 && a[0].equalsIgnoreCase("ritual") && s instanceof Player p) { startRitual(p, a.length > 1 ? a[1].toLowerCase() : ""); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("legends")) { legends(s); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("owners")) {
             for (Card c : Card.values()) say(s, c.title + ": " + getConfig().getString("claimed." + c.name(), "unclaimed"));
@@ -313,7 +329,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (a[1].equalsIgnoreCase("pouch")) { give(t, pouch()); return true; }
         if (CHARMS.containsKey(a[1].toLowerCase())) { give(t, charm(a[1].toLowerCase())); return true; }
         if (a[1].equalsIgnoreCase("dual")) { give(t, dual()); return true; }
-        if (a[1].equalsIgnoreCase("workbench")) { give(t, workbench()); return true; }
         if (a[1].equalsIgnoreCase("awaken")) { give(t, awaken()); return true; }
         if (a[1].equalsIgnoreCase("shard")) { give(t, shard()); return true; }
         if (a[1].equalsIgnoreCase("core")) { give(t, core()); return true; }
@@ -343,7 +358,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             m.displayName(title(equipped(p).title + " Card ★✦", NamedTextColor.LIGHT_PURPLE));
             it.setItemMeta(m);
         }
-        if (second(p) != null) fuse(it, equipped(p), second(p));
         return it;
     }
 
@@ -812,6 +826,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             char key = row < shape.length && col < shape[row].length() ? shape[row].charAt(col) : ' ';
             inv.setItem((row + 1) * 9 + col + 1, shown(r.getChoiceMap().get(key)));
         }
+        if (r.getKey().getKey().equals("legend_dragonfall")) inv.setItem(19, button(Material.NETHERITE_SWORD, "Any other legendary"));
         inv.setItem(24, r.getResult());
         inv.setItem(49, button(Material.ARROW, "Back"));
         books.add(inv);
@@ -889,8 +904,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
         set(mid, Material.GOLD_BLOCK);
         Block bench = mid.getRelative(0, 1, 0);
-        set(bench, Material.CARTOGRAPHY_TABLE);
-        bench.getChunk().getPersistentDataContainer().set(spot(bench), PersistentDataType.BYTE, (byte) 1);
+        set(bench, Material.CRAFTING_TABLE);
         p.getWorld().strikeLightningEffect(mid.getLocation().add(0.5, 8, 0.5));
         say(p, "Card Shrine built. /card build undo removes it.");
     }
@@ -1056,8 +1070,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             if (data.has(k, PersistentDataType.BYTE)) mine.set(k, PersistentDataType.BYTE, (byte) 1);
             else mine.remove(k);
         }
-        if (data.has(fuseKey, PersistentDataType.STRING)) mine.set(fuseKey, PersistentDataType.STRING, data.get(fuseKey, PersistentDataType.STRING));
-        else mine.remove(fuseKey);
         mine.set(slotKey, PersistentDataType.BYTE_ARRAY, current.serializeAsBytes());
         p.playSound(p, Sound.ITEM_BOOK_PAGE_TURN, 1, 1);
     }
@@ -1181,104 +1193,12 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
-    /* ---------- Card Workbench ---------- */
-    private final Set<Inventory> benches = new HashSet<>();
-
-    private ItemStack workbench() {
-        ItemStack it = new ItemStack(Material.CARTOGRAPHY_TABLE);
-        ItemMeta m = it.getItemMeta();
-        m.displayName(title("Card Workbench", NamedTextColor.GOLD));
-        m.getPersistentDataContainer().set(benchKey, PersistentDataType.BYTE, (byte) 1);
-        it.setItemMeta(m);
-        return it;
-    }
-
-    private NamespacedKey spot(Block b) { return new NamespacedKey(this, "bench_" + b.getX() + "_" + b.getY() + "_" + b.getZ()); }
-
-    private boolean isBench(Block b) {
-        return b != null && b.getType() == Material.CARTOGRAPHY_TABLE && b.getChunk().getPersistentDataContainer().has(spot(b), PersistentDataType.BYTE);
-    }
-
-    @EventHandler(ignoreCancelled = true) public void onBenchPlace(org.bukkit.event.block.BlockPlaceEvent e) {
-        var data = e.getBlockPlaced().getChunk().getPersistentDataContainer();
-        ItemMeta m = e.getItemInHand().getItemMeta();
-        if (m != null && m.getPersistentDataContainer().has(benchKey, PersistentDataType.BYTE))
-            data.set(spot(e.getBlockPlaced()), PersistentDataType.BYTE, (byte) 1);
-        else data.remove(spot(e.getBlockPlaced()));
-    }
-
-    @EventHandler(ignoreCancelled = true) public void onBenchBreak(org.bukkit.event.block.BlockBreakEvent e) {
-        Block b = e.getBlock();
-        if (!isBench(b)) return;
-        e.setDropItems(false);
-        b.getChunk().getPersistentDataContainer().remove(spot(b));
-        b.getWorld().dropItemNaturally(b.getLocation(), workbench());
-    }
-
     private ItemStack button(Material type, String name) {
         ItemStack it = new ItemStack(type);
         ItemMeta m = it.getItemMeta();
         m.displayName(title(name, NamedTextColor.YELLOW));
         it.setItemMeta(m);
         return it;
-    }
-
-    private void openBench(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 27, Component.text("Combine two upgraded cards"));
-        for (int i = 0; i < 27; i++) if (i != 11 && i != 15) inv.setItem(i, button(Material.GRAY_STAINED_GLASS_PANE, " "));
-        inv.setItem(13, button(Material.ANVIL, "Combine: left = main, right = F ability"));
-        benches.add(inv);
-        p.openInventory(inv);
-    }
-
-    private Card second(Player p) {
-        String id = p.getPersistentDataContainer().get(fuseKey, PersistentDataType.STRING);
-        return id == null ? null : Card.valueOf(id.toUpperCase());
-    }
-
-    private void fuse(ItemStack it, Card main, Card other) {
-        ItemMeta m = it.getItemMeta();
-        m.getPersistentDataContainer().set(fuseKey, PersistentDataType.STRING, other.name().toLowerCase());
-        m.displayName(title(main.title + " + " + other.title + " Card", NamedTextColor.LIGHT_PURPLE));
-        it.setItemMeta(m);
-    }
-
-    private Card fusable(ItemStack it) {
-        if (it == null || !it.hasItemMeta()) return null;
-        var d = it.getItemMeta().getPersistentDataContainer();
-        String id = d.get(cardKey, PersistentDataType.STRING);
-        if (id == null || !d.has(upKey, PersistentDataType.BYTE) || d.has(fuseKey, PersistentDataType.STRING)) return null;
-        return Card.valueOf(id.toUpperCase());
-    }
-
-    @EventHandler public void onBenchClick(org.bukkit.event.inventory.InventoryClickEvent e) {
-        Inventory inv = e.getView().getTopInventory();
-        if (!benches.contains(inv) || !(e.getWhoClicked() instanceof Player p)) return;
-        if (e.getClick() == org.bukkit.event.inventory.ClickType.DOUBLE_CLICK) { e.setCancelled(true); return; }
-        int slot = e.getRawSlot();
-        if (slot < 0 || slot >= 27 || slot == 11 || slot == 15) return;
-        e.setCancelled(true);
-        if (slot != 13) return;
-        Card main = fusable(inv.getItem(11)), other = fusable(inv.getItem(15));
-        if (main == null || other == null || main == other) { say(p, "Put in two different upgraded cards that aren't combined."); return; }
-        if (other == Card.ALCHEMIST) { say(p, "Alchemist has no F ability, so put it on the left."); return; }
-        ItemStack result = inv.getItem(11).clone();
-        fuse(result, main, other);
-        inv.setItem(11, null);
-        inv.setItem(15, null);
-        give(p, result);
-        award(p, "first_fusion");
-        p.playSound(p, Sound.BLOCK_ANVIL_USE, 1, 1.2f);
-    }
-
-    @EventHandler public void onBenchDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
-        if (benches.contains(e.getView().getTopInventory()) && e.getRawSlots().stream().anyMatch(i -> i < 27 && i != 11 && i != 15))
-            e.setCancelled(true);
-    }
-
-    @EventHandler public void onBenchClose(org.bukkit.event.inventory.InventoryCloseEvent e) {
-        if (!benches.remove(e.getInventory()) || !(e.getPlayer() instanceof Player p)) return;
-        for (int i : new int[]{11, 15}) if (e.getInventory().getItem(i) != null) give(p, e.getInventory().getItem(i));
     }
 
     /* ---------- Collector ---------- */
@@ -1385,8 +1305,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     @EventHandler public void onDiscover(PlayerJoinEvent e) {
         for (Material piece : ROYAL) e.getPlayer().discoverRecipe(new NamespacedKey(this, "royal_" + piece.name().toLowerCase()));
+        for (String id : WEAPONS) e.getPlayer().discoverRecipe(new NamespacedKey(this, "legend_" + id));
         for (String id : CHARMS.keySet()) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
-        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "card_workbench", "dual_card",
+        for (String id : new String[]{"card_shard", "card_core", "card_upgrader", "awaken_card", "dual_card",
                 "soulbinder", "recipe_book", "card_ingot", "card_hilt", "charm_pouch"}) e.getPlayer().discoverRecipe(new NamespacedKey(this, id));
     }
 
@@ -1412,7 +1333,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         advancement("root", null, "upgrader", "Card Collector", "Complete challenges to earn cards");
         advancement("first_upgrade", "root", "upgrader", "Power Up", "Upgrade a card");
         advancement("first_awaken", "first_upgrade", "awaken", "Awakened", "Awaken a card");
-        advancement("first_fusion", "first_upgrade", "collector", "Fusion", "Combine two cards at a Card Workbench");
         for (Card c : Card.values()) {
             String id = c.name().toLowerCase();
             advancement(id, "root", id, c.title + " Card", GOALS.containsKey(c) ? GOALS.get(c) : MORE.containsKey(c) ? MORE.get(c) : LAST.containsKey(c) ? LAST.get(c) : NEWEST.containsKey(c) ? NEWEST.get(c) : c == Card.WOLF ? "Kill 30 skeletons" : c == Card.BEE ? "Drink 10 honey bottles" : EXTRA.get(c));
@@ -1494,7 +1414,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
         ItemStack it = e.getItem();
         Player p = e.getPlayer();
-        if (isBench(e.getClickedBlock()) && !p.isSneaking()) { e.setCancelled(true); openBench(p); return; }
         if (it == null || !it.hasItemMeta()) { rightClickAbility(e); return; }
         var data = it.getItemMeta().getPersistentDataContainer();
         var mine = p.getPersistentDataContainer();
@@ -1549,8 +1468,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             else mine.remove(upKey);
             if (data.has(awakeKey, PersistentDataType.BYTE)) mine.set(awakeKey, PersistentDataType.BYTE, (byte) 1);
             else mine.remove(awakeKey);
-            if (data.has(fuseKey, PersistentDataType.STRING)) mine.set(fuseKey, PersistentDataType.STRING, data.get(fuseKey, PersistentDataType.STRING));
-            else mine.remove(fuseKey);
             it.setAmount(0);
             if (oldItem != null) give(p, oldItem);
         } else rightClickAbility(e);
@@ -1578,7 +1495,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             if (awakened(p)) { e.setCancelled(true); third(p); }
             return;
         }
-        if (!upgraded(p) || (equipped(p) == Card.ALCHEMIST && second(p) == null)) return;
+        if (!upgraded(p) || equipped(p) == Card.ALCHEMIST) return;
         e.setCancelled(true);
         use(p, true);
     }
@@ -1602,11 +1519,10 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         p.getPersistentDataContainer().remove(cardKey);
         p.getPersistentDataContainer().remove(upKey);
                 p.getPersistentDataContainer().remove(awakeKey);
-                p.getPersistentDataContainer().remove(fuseKey);
     }
 
     private void use(Player p, boolean ult) {
-        Card c = ult && second(p) != null ? second(p) : equipped(p);
+        Card c = equipped(p);
         if (c == null) { say(p, "Equip a card first: hold it and right-click."); return; }
         if (ult && !upgraded(p)) { say(p, "Upgrade this card first."); return; }
         String key = c.name() + (ult ? "_UP" : "");
@@ -2279,80 +2195,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         };
     }
 
-    // Each entry is a sample item with the amount needed
-    private List<ItemStack> costOf(String id) {
-        return switch (id) {
-            case "mace" -> List.of(core().asQuantity(2), shard().asQuantity(2), new ItemStack(Material.MACE));
-            case "blade" -> List.of(cardIngot().asQuantity(3), hilt(), new ItemStack(Material.NETHERITE_SWORD));
-            case "biomeaxe" -> List.of(cardIngot().asQuantity(2), hilt(), new ItemStack(Material.NETHERITE_AXE));
-            case "scythe" -> List.of(cardIngot().asQuantity(2), hilt(), new ItemStack(Material.NETHERITE_HOE));
-            case "hammer" -> List.of(cardIngot().asQuantity(3), hilt(), new ItemStack(Material.ANVIL));
-            case "dragonfall" -> List.of(new ItemStack(Material.DRAGON_EGG), blade()); // blade() stands for any legendary
-            case "dagger" -> List.of(cardIngot(), hilt(), new ItemStack(Material.IRON_SWORD));
-            default -> null;
-        };
-    }
-
-    private boolean custom(ItemStack it) {
-        return it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().getKeys().stream()
-            .anyMatch(k -> k.getNamespace().equals("cardmod"));
-    }
-
-    private boolean fits(ItemStack have, ItemStack want) {
-        if (have == null || have.isEmpty()) return false;
-        if (weaponId(want) != null) return weaponId(have) != null && !weaponId(have).equals("dragonfall");
-        return custom(want) ? have.isSimilar(want) : have.getType() == want.getType() && !custom(have);
-    }
-
-    private void startRitual(Player p, String id) {
-        List<ItemStack> cost = costOf(id);
-        if (cost == null) {
-            say(p, "Look at a Card Workbench and type /card ritual <mace|blade|biomeaxe|scythe|dagger|hammer|dragonfall>");
-            for (String w : WEAPONS) {
-                String needs = String.join(", ", costOf(w).stream().map(c -> c.getAmount() + "x "
-                    + (weaponId(c) != null ? "any other legendary" : custom(c) ? net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c.getItemMeta().displayName())
-                        : c.getType().name().toLowerCase().replace('_', ' '))).toList());
-                say(p, w + ": " + needs);
-            }
-            return;
-        }
-        if (getConfig().contains("ritual.weapon")) { say(p, "A ritual is already running."); return; }
-        if (getConfig().contains("forged." + id)) { say(p, "That weapon already exists. There is only one."); return; }
-        long wait = getConfig().getLong("ritual_next") - System.currentTimeMillis();
-        if (wait > 0) { say(p, "Rituals are cooling down for " + (wait / 60000 + 1) + " more minutes."); return; }
-        Block altar = p.getTargetBlockExact(6);
-        if (!isBench(altar)) { say(p, "Look at a Card Workbench."); return; }
-        ItemStack[] inv = p.getInventory().getStorageContents();
-        for (ItemStack want : cost) {
-            int found = 0;
-            for (ItemStack have : inv) if (fits(have, want)) found += have.getAmount();
-            if (found < want.getAmount()) { say(p, "You're missing ingredients. Type /card ritual to see them."); return; }
-        }
-        List<ItemStack> taken = new ArrayList<>();
-        for (ItemStack want : cost) {
-            int need = want.getAmount();
-            for (ItemStack have : inv) {
-                if (need == 0 || !fits(have, want)) continue;
-                int n = Math.min(need, have.getAmount());
-                taken.add(have.asQuantity(n));
-                have.setAmount(have.getAmount() - n);
-                need -= n;
-            }
-        }
-        p.getInventory().setStorageContents(inv);
-        getConfig().set("ritual.weapon", id);
-        getConfig().set("ritual.world", altar.getWorld().getName());
-        getConfig().set("ritual.x", altar.getX());
-        getConfig().set("ritual.y", altar.getY());
-        getConfig().set("ritual.z", altar.getZ());
-        getConfig().set("ritual.left", RITUAL_SECONDS);
-        getConfig().set("ritual.items", taken);
-        saveConfig();
-        Bukkit.broadcast(Component.text(p.getName() + " started a weapon ritual at x " + altar.getX() + ", y " + altar.getY()
-            + ", z " + altar.getZ() + ". It finishes in 20 minutes.", NamedTextColor.LIGHT_PURPLE));
-        runRitual();
-    }
-
     private void runRitual() {
         World w = getServer().getWorld(getConfig().getString("ritual.world", ""));
         if (w == null) return;
@@ -2364,7 +2206,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
                 int left = getConfig().getInt("ritual.left") - 1;
                 Location at = new Location(w, x + 0.5, y + 1.2, z + 0.5);
                 boolean loaded = w.isChunkLoaded(x >> 4, z >> 4);
-                if (loaded && !isBench(w.getBlockAt(x, y, z))) {
+                if (loaded && w.getBlockAt(x, y, z).getType() != Material.CRAFTING_TABLE) {
                     for (Object o : getConfig().getList("ritual.items", List.of())) if (o instanceof ItemStack it) w.dropItemNaturally(at, it);
                     Bukkit.broadcast(Component.text("The weapon ritual was broken!", NamedTextColor.RED));
                     end(false);
@@ -2793,6 +2635,62 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         }
         p.playSound(p, Sound.BLOCK_BEACON_ACTIVATE, 1, 1.4f);
         return true;
+    }
+
+    /* ---------- crafting a legendary starts its ritual at that table ---------- */
+    private void legend(String id, String[] shape, Map<Character, RecipeChoice> parts) {
+        recipe("legend_" + id, weaponFor(id), shape, parts);
+    }
+
+    private String legendId(org.bukkit.inventory.Recipe r) {
+        return r instanceof Keyed k && k.getKey().getNamespace().equals("cardmod") && k.getKey().getKey().startsWith("legend_")
+            ? k.getKey().getKey().substring(7) : null;
+    }
+
+    // Weapons may only be used as an ingredient for Dragonfall, which needs exactly one
+    @EventHandler(priority = EventPriority.HIGH) public void onLegendPrepare(org.bukkit.event.inventory.PrepareItemCraftEvent e) {
+        String id = legendId(e.getRecipe());
+        if (id == null) return;
+        long used = Arrays.stream(e.getInventory().getMatrix()).filter(it -> weaponId(it) != null).count();
+        boolean wrong = Arrays.stream(e.getInventory().getMatrix()).anyMatch(it -> "dragonfall".equals(weaponId(it)));
+        if (wrong || used != (id.equals("dragonfall") ? 1 : 0)) e.getInventory().setResult(null);
+    }
+
+    @EventHandler public void onLegendCraft(org.bukkit.event.inventory.CraftItemEvent e) {
+        String id = legendId(e.getRecipe());
+        if (id == null || !(e.getWhoClicked() instanceof Player p)) return;
+        e.setCancelled(true);
+        var inv = e.getInventory();
+        Location table = inv.getLocation();
+        if (inv.getType() != org.bukkit.event.inventory.InventoryType.WORKBENCH || table == null) { say(p, "Use a crafting table."); return; }
+        if (getConfig().contains("ritual.weapon")) { say(p, "A ritual is already running."); return; }
+        if (getConfig().contains("forged." + id)) { say(p, "That weapon already exists. There is only one."); return; }
+        long wait = getConfig().getLong("ritual_next") - System.currentTimeMillis();
+        if (wait > 0) { say(p, "Rituals are cooling down for " + (wait / 60000 + 1) + " more minutes."); return; }
+        ItemStack[] matrix = inv.getMatrix();
+        List<ItemStack> taken = new ArrayList<>();
+        for (ItemStack it : matrix) {
+            if (it == null || it.isEmpty()) continue;
+            taken.add(it.asOne());
+            it.setAmount(it.getAmount() - 1);
+        }
+        inv.setMatrix(matrix);
+        getConfig().set("ritual.weapon", id);
+        getConfig().set("ritual.world", table.getWorld().getName());
+        getConfig().set("ritual.x", table.getBlockX());
+        getConfig().set("ritual.y", table.getBlockY());
+        getConfig().set("ritual.z", table.getBlockZ());
+        getConfig().set("ritual.left", RITUAL_SECONDS);
+        getConfig().set("ritual.items", taken);
+        saveConfig();
+        Bukkit.broadcast(Component.text(p.getName() + " started a weapon ritual at x " + table.getBlockX() + ", y " + table.getBlockY()
+            + ", z " + table.getBlockZ() + ". It finishes in 20 minutes.", NamedTextColor.LIGHT_PURPLE));
+        runRitual();
+        getServer().getScheduler().runTask(this, () -> p.closeInventory());
+    }
+
+    @EventHandler public void onCrafter(org.bukkit.event.block.CrafterCraftEvent e) {
+        if (legendId(e.getRecipe()) != null) e.setCancelled(true);
     }
 
 }
