@@ -98,6 +98,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             Map.of('L', new RecipeChoice.MaterialChoice(Material.LEATHER), 'S', new RecipeChoice.ExactChoice(shard),
                    'C', new RecipeChoice.ExactChoice(core)));
         loadAdvancements();
+        getServer().getScheduler().runTaskTimer(this, this::endTick, 40, 20);
         if (getConfig().contains("ritual.weapon")) runRitual();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
 
@@ -138,6 +139,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         new ArrayList<>(books).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(benches).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         if (ritualBar != null) { saveConfig(); ritualBar.removeAll(); }
+        if (voidBar != null) voidBar.removeAll();
         minions.forEach(Entity::remove);
         pits.forEach(l -> l.forEach(st -> st.update(true, false)));
         cages.forEach(b -> { if (b.getType() == Material.BARRIER) b.setType(Material.AIR); });
@@ -2470,6 +2472,166 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (!royalSet(p)) return;
         effect(p, PotionEffectType.SPEED, 2, 1);
         effect(p, PotionEffectType.RESISTANCE, 2, 1);
+    }
+
+    /* ---------- The Void Dealer: takes the Ender Dragon's place ---------- */
+    private org.bukkit.boss.BossBar voidBar;
+    private int voidTicks;
+    private boolean revamping;
+
+    private WitherSkeleton voidBoss(World w) {
+        return w.getEntitiesByClass(WitherSkeleton.class).stream()
+            .filter(x -> x.getScoreboardTags().contains("void_dealer") && !x.isDead()).findFirst().orElse(null);
+    }
+
+    // Runs every second. The real dragon is parked out of reach until the Void Dealer dies,
+    // so the exit portal, egg and gateway still work as normal.
+    private void endTick() {
+        for (World w : getServer().getWorlds()) {
+            if (w.getEnvironment() != World.Environment.THE_END) continue;
+            List<Player> near = w.getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR
+                && Math.hypot(p.getLocation().getX(), p.getLocation().getZ()) < 150).toList();
+            if (voidBar != null) voidBar.removeAll();
+            if (near.isEmpty() || !w.isChunkLoaded(0, 0) || !w.getChunkAt(0, 0).isEntitiesLoaded()) continue;
+            if (!getConfig().getBoolean("end_revamped." + w.getName()) && !revamping) revampEnd(w);
+            for (Player p : near) w.spawnParticle(Particle.REVERSE_PORTAL, p.getLocation().add(0, 2, 0), 40, 8, 4, 8, 0.02);
+            var dragons = w.getEntitiesByClass(EnderDragon.class);
+            if (dragons.isEmpty()) continue;
+            EnderDragon dragon = dragons.iterator().next();
+            if (dragon.getHealth() <= 0) continue;
+            dragon.setAI(false);
+            dragon.setInvulnerable(true);
+            dragon.setSilent(true);
+            dragon.teleport(new Location(w, 0, 250, 0));
+            var battle = w.getEnderDragonBattle();
+            if (battle != null) battle.getBossBar().setVisible(false);
+            WitherSkeleton boss = voidBoss(w);
+            if (boss == null) boss = spawnVoidBoss(w);
+            fight(boss, near);
+        }
+    }
+
+    private WitherSkeleton spawnVoidBoss(World w) {
+        Location at = new Location(w, 8.5, w.getHighestBlockYAt(8, 8) + 1, 8.5);
+        WitherSkeleton boss = w.spawn(at, WitherSkeleton.class, x -> {
+            x.addScoreboardTag("void_dealer");
+            x.customName(Component.text("The Void Dealer", NamedTextColor.DARK_PURPLE));
+            x.setCustomNameVisible(true);
+            x.setRemoveWhenFarAway(false);
+            x.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).setBaseValue(1024);
+            x.setHealth(1024);
+            x.getAttribute(org.bukkit.attribute.Attribute.SCALE).setBaseValue(3.5);
+            x.getAttribute(org.bukkit.attribute.Attribute.ATTACK_DAMAGE).setBaseValue(18);
+            x.getAttribute(org.bukkit.attribute.Attribute.KNOCKBACK_RESISTANCE).setBaseValue(1);
+            x.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 1));
+            x.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 1));
+            var gear = x.getEquipment();
+            gear.setItemInMainHand(new ItemStack(Material.NETHERITE_SWORD));
+            gear.setHelmet(new ItemStack(Material.NETHERITE_HELMET));
+            gear.setChestplate(new ItemStack(Material.NETHERITE_CHESTPLATE));
+            for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST})
+                gear.setDropChance(slot, 0);
+        });
+        voidTicks = 0;
+        w.strikeLightningEffect(at);
+        for (Player p : w.getPlayers()) say(p, "The dragon is gone. The Void Dealer deals you in.");
+        return boss;
+    }
+
+    private void fight(WitherSkeleton boss, List<Player> near) {
+        World w = boss.getWorld();
+        double health = boss.getHealth() / 1024;
+        if (voidBar == null) voidBar = Bukkit.createBossBar("The Void Dealer", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SEGMENTED_10);
+        voidBar.setProgress(Math.max(0, Math.min(1, health)));
+        near.forEach(voidBar::addPlayer);
+        Location where = boss.getLocation();
+        if (where.getY() < 40 || Math.hypot(where.getX(), where.getZ()) > 60)
+            boss.teleport(new Location(w, 8.5, w.getHighestBlockYAt(8, 8) + 1, 8.5));
+        List<Player> targets = near.stream().filter(p -> p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE).toList();
+        if (targets.isEmpty()) return;
+        boolean rage = health < 0.4;
+        if (rage) effect(boss, PotionEffectType.STRENGTH, 3, 2);
+        if (++voidTicks % (rage ? 3 : 5) != 0) return;
+        Player victim = targets.get(new Random().nextInt(targets.size()));
+        boss.setTarget(victim);
+        switch (new Random().nextInt(5)) {
+            case 0 -> targets.forEach(p -> { w.strikeLightningEffect(p.getLocation()); p.damage(10, boss); });
+            case 1 -> targets.forEach(p -> { p.setVelocity(new Vector(0, 1.3, 0)); say(p, "Void Toss!"); });
+            case 2 -> {
+                boss.teleport(victim.getLocation());
+                victim.damage(16, boss);
+                w.playSound(victim.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 2, 0.5f);
+            }
+            case 3 -> {
+                if (w.getEntitiesByClass(Vex.class).size() < 8)
+                    for (int i = 0; i < 4; i++) w.spawn(boss.getLocation().add(i - 2, 4, 0), Vex.class, v -> v.setTarget(victim));
+            }
+            default -> targets.forEach(p -> {
+                effect(p, PotionEffectType.DARKNESS, 6, 1);
+                effect(p, PotionEffectType.WITHER, 6, 2);
+            });
+        }
+    }
+
+    @EventHandler public void onVoidHurt(EntityDamageEvent e) {
+        if (!e.getEntity().getScoreboardTags().contains("void_dealer")) return;
+        var cause = e.getCause();
+        if (cause == EntityDamageEvent.DamageCause.FALL || cause == EntityDamageEvent.DamageCause.SUFFOCATION
+                || cause == EntityDamageEvent.DamageCause.LIGHTNING) e.setCancelled(true);
+    }
+
+    @EventHandler public void onVoidDeath(EntityDeathEvent e) {
+        if (!e.getEntity().getScoreboardTags().contains("void_dealer")) return;
+        World w = e.getEntity().getWorld();
+        ItemStack shards = shard(), cores = core();
+        shards.setAmount(32);
+        cores.setAmount(8);
+        e.getDrops().add(shards);
+        e.getDrops().add(cores);
+        e.getDrops().add(new ItemStack(Material.NETHERITE_INGOT, 6));
+        e.setDroppedExp(3000);
+        if (voidBar != null) { voidBar.removeAll(); voidBar = null; }
+        for (EnderDragon dragon : w.getEntitiesByClass(EnderDragon.class)) {
+            dragon.teleport(new Location(w, 0, 90, 0));
+            dragon.setInvulnerable(false);
+            dragon.setAI(true);
+            dragon.setHealth(0);
+        }
+        Bukkit.broadcast(Component.text("The Void Dealer has been defeated!", NamedTextColor.GOLD));
+    }
+
+    // One time: turn the central island into a giant card table with eight void towers
+    private void revampEnd(World w) {
+        revamping = true;
+        new BukkitRunnable() {
+            int x = -48;
+            public void run() {
+                for (int n = 0; n < 4 && x <= 48; n++, x++)
+                    for (int z = -48; z <= 48; z++) {
+                        double d = Math.hypot(x, z);
+                        if (d > 48 || d < 6) continue;
+                        Block top = w.getHighestBlockAt(x, z);
+                        if (top.getType() != Material.END_STONE) continue;
+                        Material m = d > 45 ? Material.CRYING_OBSIDIAN : d > 42 ? Material.GILDED_BLACKSTONE
+                            : Math.abs(d - 24) < 1.5 ? Material.AMETHYST_BLOCK
+                            : (Math.floorDiv(x, 6) + Math.floorDiv(z, 6)) % 2 == 0 ? Material.PURPUR_BLOCK : Material.POLISHED_BLACKSTONE_BRICKS;
+                        top.setType(m, false);
+                    }
+                if (x <= 48) return;
+                for (int i = 0; i < 8; i++) {
+                    int tx = (int) Math.round(36 * Math.cos(i * Math.PI / 4)), tz = (int) Math.round(36 * Math.sin(i * Math.PI / 4));
+                    Block base = w.getHighestBlockAt(tx, tz);
+                    if (base.isEmpty()) continue;
+                    for (int y = 1; y <= 12; y++) base.getRelative(0, y, 0).setType(y % 4 == 0 ? Material.CRYING_OBSIDIAN : Material.PURPUR_PILLAR, false);
+                    base.getRelative(0, 13, 0).setType(Material.SEA_LANTERN, false);
+                    base.getRelative(0, 14, 0).setType(Material.END_ROD, false);
+                }
+                getConfig().set("end_revamped." + w.getName(), true);
+                saveConfig();
+                revamping = false;
+                cancel();
+            }
+        }.runTaskTimer(this, 0, 1);
     }
 
 }
