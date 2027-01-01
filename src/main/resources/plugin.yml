@@ -63,3 +63,6 @@ commands:
   cardbuild:
     description: Card mod build
     usage: "/cardbuild <shrine|undo>"
+  cardvoid:
+    description: Summon the Void Dealer
+    usage: "/cardvoid [remove]"
