@@ -2429,10 +2429,16 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (targets.isEmpty()) return;
         boolean rage = health < 0.4;
         if (rage) effect(boss, PotionEffectType.STRENGTH, 3, 2);
-        if (++voidTicks % (rage ? 3 : 5) != 0) return;
+        if (++voidTicks % (7 - phaseFor(health)) != 0) return;
         Player victim = targets.get(new Random().nextInt(targets.size()));
         boss.setTarget(victim);
-        switch (new Random().nextInt(11)) {
+        int phase = phaseFor(health);
+        int[] pool = phase == 1 ? new int[]{0, 5, 1} : phase == 2 ? new int[]{0, 5, 1, 2, 3, 4, 7}
+            : phase == 3 ? new int[]{0, 5, 2, 4, 6, 7, 8, 9} : new int[]{5, 6, 6, 8, 9, 10, 2};
+        int pick = pool[new Random().nextInt(pool.length)];
+        if (pick == 0 || pick == 1 || pick == 3 || pick == 4) act(boss, 3);
+        if (pick == 2) act(boss, 7);
+        switch (pick) {
             case 5 -> act(boss, 1);
             case 6 -> { act(boss, 2); later(1, () -> targets.forEach(p -> { if (p.getLocation().distanceSquared(boss.getLocation()) < 144) { p.damage(20, boss); p.setVelocity(new Vector(0, 1, 0)); } })); }
             case 7 -> {
@@ -2756,7 +2762,9 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         final List<ItemDisplay> parts = new ArrayList<>();
         org.bukkit.boss.BossBar bar;
         Location last;
-        int ticks, action, age;
+        int ticks, action, age, phase = 1;
+        boolean died;
+        float walk;
     }
 
     private final Map<UUID, Rig> rigs = new HashMap<>();
@@ -2774,14 +2782,55 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             d.setItemStack(modelItem(model));
             d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
             d.setPersistent(false);
-            d.setTeleportDuration(3);
+            d.setTeleportDuration(2);
             d.setViewRange(3f);
         });
     }
 
+    // Clips are keyframes: time, head, lean, twist, right arm x/z, left arm x/z, height in model units
+    private static final float[][][] CLIPS = {
+        {},
+        { // 1 card toss
+            {0, 0, 0, 0, 0, 0, 0, 0, 0}, {10, -.15f, -.12f, -.6f, -2.9f, .3f, -.6f, -.3f, 1}, {14, .15f, .25f, .5f, -.5f, -.1f, .4f, -.2f, -1},
+            {20, .1f, .2f, .4f, -.2f, 0, .3f, -.1f, 0}, {30, 0, 0, 0, 0, 0, 0, 0, 0}},
+        { // 2 two-handed slam
+            {0, 0, 0, 0, 0, 0, 0, 0, 0}, {12, -.35f, -.3f, 0, -3.1f, .2f, -3.1f, -.2f, 5}, {16, .3f, .6f, 0, -.5f, .1f, -.5f, -.1f, -3},
+            {24, .3f, .55f, 0, -.4f, .1f, -.4f, -.1f, -3}, {34, 0, 0, 0, 0, 0, 0, 0, 0}},
+        { // 3 casting
+            {0, 0, 0, 0, 0, 0, 0, 0, 0}, {10, -.35f, -.15f, 0, -.4f, 1.8f, -.4f, -1.8f, 5}, {20, -.4f, -.18f, .2f, -.6f, 2.1f, -.6f, -2.1f, 7},
+            {30, -.4f, -.18f, -.2f, -.6f, 2f, -.6f, -2f, 7}, {40, 0, 0, 0, 0, 0, 0, 0, 0}},
+        { // 4 new phase
+            {0, 0, 0, 0, 0, 0, 0, 0, 0}, {12, .6f, .55f, 0, .5f, -.3f, .5f, .3f, -4}, {22, -.7f, -.25f, 0, -.3f, 2.5f, -.3f, -2.5f, 12},
+            {30, -.65f, -.2f, .35f, -.3f, 2.3f, -.3f, -2.3f, 13}, {38, -.65f, -.2f, -.35f, -.3f, 2.5f, -.3f, -2.5f, 12}, {50, 0, 0, 0, 0, 0, 0, 0, 0}},
+        { // 5 rising when summoned
+            {0, .6f, .4f, 0, 0, 0, 0, 0, -50}, {28, .3f, .2f, 0, -.2f, .3f, -.2f, -.3f, 0}, {34, -.5f, -.2f, 0, -.4f, 2.2f, -.4f, -2.2f, 5},
+            {44, 0, 0, 0, 0, 0, 0, 0, 0}},
+        { // 6 death
+            {0, 0, 0, 0, 0, 0, 0, 0, 0}, {14, -.6f, -.3f, 0, -.5f, 1.6f, -.5f, -1.6f, 7}, {24, -.6f, -.3f, .3f, -.5f, 1.4f, -.5f, -1.4f, 7},
+            {40, .5f, 1.3f, 0, -1.2f, .4f, -1.2f, -.4f, -12}, {54, .6f, 1.55f, 0, -1.5f, .3f, -1.5f, -.3f, -34}},
+        { // 7 melee swing
+            {0, 0, 0, 0, 0, 0, 0, 0, 0}, {6, -.1f, -.1f, -.45f, -2.4f, .4f, .3f, -.2f, 0}, {10, .1f, .25f, .5f, .3f, -.2f, -.3f, -.2f, 0},
+            {16, 0, 0, 0, 0, 0, 0, 0, 0}}
+    };
+
+    private float[] pose(int action, int age) {
+        float[] out = new float[9];
+        float[][] clip = CLIPS[action];
+        for (int i = 1; i < clip.length; i++) {
+            if (age > clip[i][0]) continue;
+            float t = (age - clip[i - 1][0]) / (clip[i][0] - clip[i - 1][0]);
+            t = t * t * (3 - 2 * t); // ease in and out
+            for (int n = 1; n < 9; n++) out[n] = clip[i - 1][n] + (clip[i][n] - clip[i - 1][n]) * t;
+            return out;
+        }
+        return out;
+    }
+
+    private int phaseFor(double health) { return health > 0.7 ? 1 : health > 0.4 ? 2 : health > 0.15 ? 3 : 4; }
+
     private void act(WitherSkeleton boss, int action) {
         Rig rig = rigs.get(boss.getUniqueId());
-        if (rig != null) { rig.action = action; rig.age = 0; }
+        if (rig != null && rig.action != 6) { rig.action = action; rig.age = 0; }
     }
 
     private void detach(UUID id) {
@@ -2796,68 +2845,139 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         Rig rig = new Rig();
         rig.bar = Bukkit.createBossBar("The Void Dealer", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SEGMENTED_10);
         rig.last = boss.getLocation();
+        rig.phase = phaseFor(boss.getHealth() / 1024);
+        rig.action = 5;
         for (String part : PARTS) rig.parts.add(display(boss.getLocation(), "void_" + part));
         rigs.put(boss.getUniqueId(), rig);
         UUID id = boss.getUniqueId();
         new BukkitRunnable() {
             public void run() {
                 if (rigs.get(id) != rig) { cancel(); return; }
-                if (!boss.isValid() || boss.isDead()) { detach(id); cancel(); return; }
+                if (!rig.died && (!boss.isValid() || boss.isDead())) { detach(id); cancel(); return; }
                 rig.ticks += 2;
                 if (rig.action > 0) rig.age += 2;
                 animate(boss, rig);
+                if (rig.died) {
+                    rig.bar.removeAll();
+                    if (rig.age >= 54) { detach(id); cancel(); }
+                    return;
+                }
                 if (rig.ticks % 20 != 0) return;
                 List<Player> near = boss.getWorld().getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR
                     && p.getLocation().distanceSquared(boss.getLocation()) < 60 * 60).toList();
+                double health = boss.getHealth() / 1024;
                 rig.bar.removeAll();
                 near.forEach(rig.bar::addPlayer);
-                rig.bar.setProgress(Math.max(0, Math.min(1, boss.getHealth() / 1024)));
-                if (!near.isEmpty()) fight(boss, near);
+                rig.bar.setProgress(Math.max(0, Math.min(1, health)));
+                rig.bar.setTitle("The Void Dealer - Phase " + rig.phase);
+                rig.bar.setColor(rig.phase == 1 ? org.bukkit.boss.BarColor.PURPLE : rig.phase == 2 ? org.bukkit.boss.BarColor.BLUE
+                    : rig.phase == 3 ? org.bukkit.boss.BarColor.RED : org.bukkit.boss.BarColor.YELLOW);
+                if (near.isEmpty()) return;
+                if (phaseFor(health) > rig.phase) nextPhase(boss, rig, near);
+                else if (rig.action != 4 && rig.action != 5) fight(boss, near);
             }
         }.runTaskTimer(this, 1, 2);
     }
 
-    private void animate(WitherSkeleton boss, Rig rig) {
-        Location now = boss.getLocation();
-        boolean walking = now.getWorld().equals(rig.last.getWorld()) && Math.hypot(now.getX() - rig.last.getX(), now.getZ() - rig.last.getZ()) > 0.02;
-        rig.last = now;
-        float swing = walking ? (float) Math.sin(rig.ticks * 0.3) * 0.6f : 0;
-        float bob = (float) Math.sin(rig.ticks * 0.1) * 0.06f;
-        // x rotation: negative raises a limb forwards
-        float[] rx = {bob, 0, -swing + bob, swing - bob, swing, -swing};
-        float[] rz = {0, 0, 0, 0, 0, 0};
-        int age = rig.age;
-        if (rig.action == 1) { // card toss
-            rx[2] = age < 12 ? -2.8f * age / 12 : -2.8f + 2.4f * Math.min(1, (age - 12) / 4f);
-            if (age == 14) cardToss(boss);
-            if (age >= 24) rig.action = 0;
-        } else if (rig.action == 2) { // two-handed slam
-            rx[2] = rx[3] = age < 14 ? -3f * age / 14 : -0.3f;
-            rx[0] = age < 14 ? -0.2f : 0.35f;
-            if (age == 16) {
-                boss.getWorld().spawnParticle(Particle.EXPLOSION, boss.getLocation(), 12, 4, 0.2, 4);
-                boss.getWorld().playSound(boss.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 2, 0.6f);
-            }
-            if (age >= 26) rig.action = 0;
-        } else if (rig.action == 3) { // cast: arms spread
-            float lift = Math.min(1, age / 8f) * 2f;
-            rz[2] = lift; rz[3] = -lift;
-            rx[0] = -0.3f;
-            boss.getWorld().spawnParticle(Particle.REVERSE_PORTAL, boss.getLocation().add(0, 5, 0), 20, 2, 1, 2, 0.05);
-            if (age >= 30) rig.action = 0;
+    private void nextPhase(WitherSkeleton boss, Rig rig, List<Player> near) {
+        rig.phase++;
+        act(boss, 4);
+        boss.setInvulnerable(true);
+        later(3, () -> boss.setInvulnerable(false));
+        String name = switch (rig.phase) { case 2 -> "Raise the Stakes"; case 3 -> "High Roller"; default -> "ALL IN"; };
+        for (Player p : near) {
+            p.showTitle(net.kyori.adventure.title.Title.title(title("Phase " + rig.phase, NamedTextColor.DARK_PURPLE), line(name, NamedTextColor.GOLD)));
+            p.playSound(p, Sound.ENTITY_WITHER_SPAWN, 0.7f, 0.6f + rig.phase * 0.15f);
         }
+        // the shockwave lands as he throws his arms out
+        later(1, () -> {
+            if (boss.isDead()) return;
+            World w = boss.getWorld();
+            for (int i = 0; i < 12; i++) w.strikeLightningEffect(boss.getLocation().add(8 * Math.cos(i * Math.PI / 6), 0, 8 * Math.sin(i * Math.PI / 6)));
+            for (Player p : near)
+                if (p.getWorld().equals(w) && p.getLocation().distanceSquared(boss.getLocation()) < 200)
+                    p.setVelocity(toward(boss.getLocation(), p.getLocation(), 1.8).setY(0.8));
+            if (rig.phase == 3)
+                for (int i = 0; i < 3; i++) w.spawn(boss.getLocation().add(i * 3 - 3, 0, 3), WitherSkeleton.class, x -> x.setPersistent(false));
+            if (rig.phase == 4) {
+                effect(boss, PotionEffectType.SPEED, 600, 3);
+                effect(boss, PotionEffectType.STRENGTH, 600, 2);
+            }
+        });
+    }
+
+    @EventHandler public void onDealerDies(EntityDeathEvent e) {
+        Rig rig = rigs.get(e.getEntity().getUniqueId());
+        if (rig == null) return;
+        rig.died = true;
+        rig.action = 6;
+        rig.age = 0;
+        rig.last = e.getEntity().getLocation();
+        e.getEntity().getWorld().playSound(rig.last, Sound.ENTITY_ENDER_DRAGON_DEATH, 2, 0.8f);
+    }
+
+    @EventHandler(ignoreCancelled = true) public void onDealerSwing(EntityDamageByEntityEvent e) {
+        if (!(e.getDamager() instanceof WitherSkeleton boss) || e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) return;
+        Rig rig = rigs.get(boss.getUniqueId());
+        if (rig != null && rig.action == 0) act(boss, 7);
+    }
+
+    private void animate(WitherSkeleton boss, Rig rig) {
+        Location now = rig.died ? rig.last.clone() : boss.getLocation();
+        boolean floating = rig.phase >= 3;
+        double moved = rig.died ? 0 : Math.hypot(now.getX() - rig.last.getX(), now.getZ() - rig.last.getZ());
+        rig.last = now.clone();
+        rig.walk += ((moved > 0.02 ? 1 : 0) - rig.walk) * 0.25f; // blend walking in and out
+        float step = rig.ticks * (rig.phase == 4 ? 0.45f : 0.3f);
+        float swing = floating ? 0 : (float) Math.sin(step) * 0.65f * rig.walk;
+        float breathe = (float) Math.sin(rig.ticks * 0.08);
+
+        float[] p = rig.action == 0 ? new float[9] : pose(rig.action, rig.age);
+        float length = rig.action == 0 ? 0 : CLIPS[rig.action][CLIPS[rig.action].length - 1][0];
+        if (rig.action == 1 && rig.age == 14) cardToss(boss);
+        if (rig.action == 2 && rig.age == 16) {
+            boss.getWorld().spawnParticle(Particle.EXPLOSION, now, 16, 5, 0.2, 5);
+            boss.getWorld().playSound(now, Sound.ENTITY_GENERIC_EXPLODE, 2, 0.6f);
+        }
+        if (rig.action == 3 || rig.action == 4) boss.getWorld().spawnParticle(Particle.REVERSE_PORTAL, now.clone().add(0, 5, 0), 25, 2, 2, 2, 0.08);
+        if (rig.action == 5) boss.getWorld().spawnParticle(Particle.SQUID_INK, now, 25, 1.5, 0.1, 1.5, 0.02);
+        if (rig.action > 0 && rig.action != 6 && rig.age >= length) rig.action = 0;
+
+        float headTurn = 0, headTilt = 0;
+        if (!rig.died) {
+            float diff = ((boss.getEyeLocation().getYaw() - boss.getBodyYaw()) % 360 + 540) % 360 - 180;
+            headTurn = (float) Math.toRadians(-Math.max(-50, Math.min(50, diff)));
+            if (boss.getTarget() != null) {
+                Vector look = boss.getTarget().getEyeLocation().toVector().subtract(boss.getEyeLocation().toVector());
+                headTilt = (float) Math.max(-0.5, Math.min(0.5, -Math.atan2(look.getY(), Math.hypot(look.getX(), look.getZ()))));
+            }
+        }
+        float hover = floating && !rig.died ? 6 + breathe * 2.5f : Math.abs((float) Math.sin(step)) * 1.4f * rig.walk + breathe * 0.3f;
+        float lift = p[8] + hover;
+        float[] rx = {p[1] + headTilt, p[2] + 0.12f * rig.walk, p[4] - swing * 0.8f + breathe * 0.05f, p[6] + swing * 0.8f - breathe * 0.05f,
+            floating ? 0.25f + breathe * 0.08f : swing, floating ? 0.35f - breathe * 0.08f : -swing};
+        float[] ry = {headTurn, p[3] + swing * 0.12f, 0, 0, 0, 0};
+        float[] rz = {0, 0, p[5] + 0.06f + breathe * 0.04f + (floating ? 0.35f : 0), p[7] - 0.06f - breathe * 0.04f - (floating ? 0.35f : 0), 0, 0};
+
         Location at = now.clone();
-        at.setYaw(boss.getBodyYaw());
+        at.setYaw(rig.died ? rig.parts.get(0).getLocation().getYaw() : boss.getBodyYaw());
         at.setPitch(0);
         float k = MODEL_SCALE / 16f;
+        // head and arms follow the torso as it leans and twists around the hips
+        org.joml.Quaternionf torso = new org.joml.Quaternionf().rotateY(ry[1]).rotateX(rx[1]);
         for (int i = 0; i < rig.parts.size(); i++) {
             ItemDisplay d = rig.parts.get(i);
-            float[] v = PIVOTS[i];
+            org.joml.Vector3f pos = new org.joml.Vector3f(-PIVOTS[i][0], PIVOTS[i][1], -PIVOTS[i][2]);
+            org.joml.Quaternionf rot = new org.joml.Quaternionf().rotateY(ry[i]).rotateZ(rz[i]).rotateX(rx[i]);
+            if (i < 4) {
+                pos.sub(0, 17, 0).rotate(torso).add(0, 17, 0);
+                if (i != 1) rot = new org.joml.Quaternionf(torso).mul(rot);
+            }
+            pos.add(0, lift, 0).mul(k);
             d.teleport(at);
             d.setInterpolationDelay(0);
-            d.setInterpolationDuration(3);
-            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(-v[0] * k, v[1] * k, -v[2] * k),
-                new org.joml.Quaternionf().rotateZ(rz[i]).rotateX(rx[i]),
+            d.setInterpolationDuration(2);
+            d.setTransformation(new org.bukkit.util.Transformation(pos, rot,
                 new org.joml.Vector3f(MODEL_SCALE, MODEL_SCALE, MODEL_SCALE), new org.joml.Quaternionf()));
         }
     }
