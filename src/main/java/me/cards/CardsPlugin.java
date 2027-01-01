@@ -110,6 +110,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             'L', new RecipeChoice.MaterialChoice(Material.MACE, Material.NETHERITE_SWORD, Material.NETHERITE_AXE,
                 Material.NETHERITE_HOE, Material.NETHERITE_PICKAXE)));
         loadAdvancements();
+        getServer().getScheduler().runTaskTimer(this, () -> getServer().getWorlds().forEach(w -> w.getEntitiesByClass(WitherSkeleton.class).stream()
+            .filter(x -> x.getScoreboardTags().contains("void_dealer") && !rigs.containsKey(x.getUniqueId())).forEach(this::attach)), 60, 40);
         getServer().getScheduler().runTaskTimer(this, this::endTick, 40, 20);
         if (getConfig().contains("ritual.weapon")) runRitual();
         getServer().getScheduler().runTaskTimer(this, () -> getServer().getOnlinePlayers().forEach(this::checkAdvancements), 40, 40);
@@ -151,7 +153,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         new ArrayList<>(charmMenus).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         new ArrayList<>(books).forEach(i -> new ArrayList<>(i.getViewers()).forEach(HumanEntity::closeInventory));
         if (ritualBar != null) { saveConfig(); ritualBar.removeAll(); }
-        if (voidBar != null) voidBar.removeAll();
+        new ArrayList<>(rigs.keySet()).forEach(this::detach);
         minions.forEach(Entity::remove);
         pits.forEach(l -> l.forEach(st -> st.update(true, false)));
         cages.forEach(b -> { if (b.getType() == Material.BARRIER) b.setType(Material.AIR); });
@@ -264,6 +266,17 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (a.length == 1 && a[0].equalsIgnoreCase("recipes") && s instanceof Player p) { openBook(p); return true; }
+        if (a.length >= 1 && a[0].equalsIgnoreCase("void") && s instanceof Player p) {
+            if (!p.isOp()) { say(p, "Only operators can summon him."); return true; }
+            if (a.length > 1 && a[1].equalsIgnoreCase("remove")) {
+                p.getWorld().getEntitiesByClass(WitherSkeleton.class).stream().filter(x -> x.getScoreboardTags().contains("void_summoned"))
+                    .forEach(x -> { detach(x.getUniqueId()); x.remove(); });
+            } else {
+                WitherSkeleton made = spawnVoidBoss(p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(8)));
+                made.addScoreboardTag("void_summoned");
+            }
+            return true;
+        }
         if (a.length == 1 && a[0].equalsIgnoreCase("legends")) { legends(s); return true; }
         if (a.length == 1 && a[0].equalsIgnoreCase("owners")) {
             for (Card c : Card.values()) say(s, c.title + ": " + getConfig().getString("claimed." + c.name(), "unclaimed"));
@@ -1857,7 +1870,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     /* ---------- charms: up to three slots ---------- */
     private record Charm(String name, String lore, PotionEffectType effect, int level, Material ingredient) {}
 
-    private static final Map<String, Charm> CHARMS = Map.of(
+    private static final Map<String, Charm> CHARMS = moreCharms(Map.of(
         "swiftcharm", new Charm("Swift Charm", "Speed while slotted", PotionEffectType.SPEED, 0, Material.SUGAR),
         "powercharm", new Charm("Power Charm", "Strength while slotted", PotionEffectType.STRENGTH, 0, Material.BLAZE_ROD),
         "stonecharm", new Charm("Stone Charm", "Resistance while slotted", PotionEffectType.RESISTANCE, 0, Material.IRON_BLOCK),
@@ -1867,7 +1880,18 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         "cloudcharm", new Charm("Cloud Charm", "No fall damage while slotted", null, 0, Material.FEATHER),
         "luckcharm", new Charm("Lucky Charm", "Luck while slotted", PotionEffectType.LUCK, 0, Material.EMERALD),
         "tidecharm", new Charm("Tide Charm", "Water breathing while slotted", PotionEffectType.WATER_BREATHING, 0, Material.NAUTILUS_SHELL),
-        "vampcharm", new Charm("Vampire Charm", "Melee hits heal you while slotted", null, 0, Material.FERMENTED_SPIDER_EYE));
+        "vampcharm", new Charm("Vampire Charm", "Melee hits heal you while slotted", null, 0, Material.FERMENTED_SPIDER_EYE)));
+
+    private static Map<String, Charm> moreCharms(Map<String, Charm> base) {
+        Map<String, Charm> all = new LinkedHashMap<>(base);
+        all.put("minecharm", new Charm("Miner's Charm", "Haste while slotted", PotionEffectType.HASTE, 1, Material.REDSTONE_BLOCK));
+        all.put("leapcharm", new Charm("Rabbit Charm", "Higher jumps while slotted", PotionEffectType.JUMP_BOOST, 1, Material.RABBIT_FOOT));
+        all.put("lifecharm", new Charm("Life Charm", "Regeneration while slotted", PotionEffectType.REGENERATION, 0, Material.GHAST_TEAR));
+        all.put("seacharm", new Charm("Sea Charm", "Fast swimming while slotted", PotionEffectType.DOLPHINS_GRACE, 0, Material.HEART_OF_THE_SEA));
+        all.put("feastcharm", new Charm("Feast Charm", "Never get hungry while slotted", PotionEffectType.SATURATION, 0, Material.COOKED_BEEF));
+        all.put("spikecharm", new Charm("Thorn Charm", "Attackers take damage", null, 0, Material.CACTUS));
+        return all;
+    }
 
     private static final int[] CHARM_SLOTS = {3, 4, 5};
     private final Set<Inventory> charmMenus = new HashSet<>();
@@ -2338,13 +2362,12 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     }
 
     /* ---------- The Void Dealer: takes the Ender Dragon's place ---------- */
-    private org.bukkit.boss.BossBar voidBar;
     private int voidTicks;
     private boolean revamping;
 
     private WitherSkeleton voidBoss(World w) {
         return w.getEntitiesByClass(WitherSkeleton.class).stream()
-            .filter(x -> x.getScoreboardTags().contains("void_dealer") && !x.isDead()).findFirst().orElse(null);
+            .filter(x -> x.getScoreboardTags().contains("void_dealer") && !x.getScoreboardTags().contains("void_summoned") && !x.isDead()).findFirst().orElse(null);
     }
 
     // Runs every second. The real dragon is parked out of reach until the Void Dealer dies,
@@ -2354,7 +2377,6 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             if (w.getEnvironment() != World.Environment.THE_END) continue;
             List<Player> near = w.getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR
                 && Math.hypot(p.getLocation().getX(), p.getLocation().getZ()) < 150).toList();
-            if (voidBar != null) voidBar.removeAll();
             if (near.isEmpty() || !w.isChunkLoaded(0, 0) || !w.getChunkAt(0, 0).isEntitiesLoaded()) continue;
             if (!getConfig().getBoolean("end_revamped." + w.getName()) && !revamping) revampEnd(w);
             for (Player p : near) w.spawnParticle(Particle.REVERSE_PORTAL, p.getLocation().add(0, 2, 0), 40, 8, 4, 8, 0.02);
@@ -2369,13 +2391,12 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             var battle = w.getEnderDragonBattle();
             if (battle != null) battle.getBossBar().setVisible(false);
             WitherSkeleton boss = voidBoss(w);
-            if (boss == null) boss = spawnVoidBoss(w);
-            fight(boss, near);
+            if (boss == null) spawnVoidBoss(new Location(w, 8.5, w.getHighestBlockYAt(8, 8) + 1, 8.5));
         }
     }
 
-    private WitherSkeleton spawnVoidBoss(World w) {
-        Location at = new Location(w, 8.5, w.getHighestBlockYAt(8, 8) + 1, 8.5);
+    private WitherSkeleton spawnVoidBoss(Location at) {
+        World w = at.getWorld();
         WitherSkeleton boss = w.spawn(at, WitherSkeleton.class, x -> {
             x.addScoreboardTag("void_dealer");
             x.customName(Component.text("The Void Dealer", NamedTextColor.DARK_PURPLE));
@@ -2383,19 +2404,16 @@ public class CardsPlugin extends JavaPlugin implements Listener {
             x.setRemoveWhenFarAway(false);
             x.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).setBaseValue(1024);
             x.setHealth(1024);
-            x.getAttribute(org.bukkit.attribute.Attribute.SCALE).setBaseValue(3.5);
+            x.getAttribute(org.bukkit.attribute.Attribute.SCALE).setBaseValue(3);
+            x.setInvisible(true);
             x.getAttribute(org.bukkit.attribute.Attribute.ATTACK_DAMAGE).setBaseValue(18);
             x.getAttribute(org.bukkit.attribute.Attribute.KNOCKBACK_RESISTANCE).setBaseValue(1);
             x.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 1));
             x.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 1));
-            var gear = x.getEquipment();
-            gear.setItemInMainHand(new ItemStack(Material.NETHERITE_SWORD));
-            gear.setHelmet(new ItemStack(Material.NETHERITE_HELMET));
-            gear.setChestplate(new ItemStack(Material.NETHERITE_CHESTPLATE));
-            for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST})
-                gear.setDropChance(slot, 0);
+            x.getEquipment().clear();
         });
         voidTicks = 0;
+        attach(boss);
         w.strikeLightningEffect(at);
         for (Player p : w.getPlayers()) say(p, "The dragon is gone. The Void Dealer deals you in.");
         return boss;
@@ -2404,11 +2422,8 @@ public class CardsPlugin extends JavaPlugin implements Listener {
     private void fight(WitherSkeleton boss, List<Player> near) {
         World w = boss.getWorld();
         double health = boss.getHealth() / 1024;
-        if (voidBar == null) voidBar = Bukkit.createBossBar("The Void Dealer", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SEGMENTED_10);
-        voidBar.setProgress(Math.max(0, Math.min(1, health)));
-        near.forEach(voidBar::addPlayer);
         Location where = boss.getLocation();
-        if (where.getY() < 40 || Math.hypot(where.getX(), where.getZ()) > 60)
+        if (!boss.getScoreboardTags().contains("void_summoned") && (where.getY() < 40 || Math.hypot(where.getX(), where.getZ()) > 60))
             boss.teleport(new Location(w, 8.5, w.getHighestBlockYAt(8, 8) + 1, 8.5));
         List<Player> targets = near.stream().filter(p -> p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE).toList();
         if (targets.isEmpty()) return;
@@ -2417,7 +2432,24 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         if (++voidTicks % (rage ? 3 : 5) != 0) return;
         Player victim = targets.get(new Random().nextInt(targets.size()));
         boss.setTarget(victim);
-        switch (new Random().nextInt(5)) {
+        switch (new Random().nextInt(11)) {
+            case 5 -> act(boss, 1);
+            case 6 -> { act(boss, 2); later(1, () -> targets.forEach(p -> { if (p.getLocation().distanceSquared(boss.getLocation()) < 144) { p.damage(20, boss); p.setVelocity(new Vector(0, 1, 0)); } })); }
+            case 7 -> {
+                act(boss, 3);
+                List<Location> spots = targets.stream().map(Player::getLocation).toList();
+                for (int i = 0; i < targets.size(); i++) targets.get(i).teleport(spots.get((i + 1) % spots.size()));
+                targets.forEach(p -> { p.damage(8, boss); say(p, "Shuffle!"); });
+            }
+            case 8 -> { act(boss, 3); targets.forEach(p -> p.setVelocity(toward(p.getLocation(), boss.getLocation(), 1.7))); later(2, () -> targets.forEach(p -> { if (p.getLocation().distanceSquared(boss.getLocation()) < 100) p.damage(18, boss); })); }
+            case 9 -> { act(boss, 2); for (Player p : targets) for (int k = 0; k < 4; k++) { SmallFireball ball = w.spawn(p.getLocation().add(k - 1.5, 12, 0), SmallFireball.class); ball.setShooter(boss); ball.setDirection(new Vector(0, -1, 0)); } }
+            case 10 -> {
+                act(boss, 3);
+                if (health < 0.5 && boss.getScoreboardTags().add("void_doubled")) {
+                    boss.setHealth(Math.min(1024, boss.getHealth() + 250));
+                    targets.forEach(p -> say(p, "Double Down! The Void Dealer heals."));
+                } else targets.forEach(p -> { effect(p, PotionEffectType.LEVITATION, 6, 2); effect(p, PotionEffectType.SLOWNESS, 6, 3); });
+            }
             case 0 -> targets.forEach(p -> { w.strikeLightningEffect(p.getLocation()); p.damage(10, boss); });
             case 1 -> targets.forEach(p -> { p.setVelocity(new Vector(0, 1.3, 0)); say(p, "Void Toss!"); });
             case 2 -> {
@@ -2453,7 +2485,7 @@ public class CardsPlugin extends JavaPlugin implements Listener {
         e.getDrops().add(cores);
         e.getDrops().add(new ItemStack(Material.NETHERITE_INGOT, 6));
         e.setDroppedExp(3000);
-        if (voidBar != null) { voidBar.removeAll(); voidBar = null; }
+        if (e.getEntity().getScoreboardTags().contains("void_summoned")) return;
         for (EnderDragon dragon : w.getEntitiesByClass(EnderDragon.class)) {
             dragon.teleport(new Location(w, 0, 90, 0));
             dragon.setInvulnerable(false);
@@ -2691,6 +2723,171 @@ public class CardsPlugin extends JavaPlugin implements Listener {
 
     @EventHandler public void onCrafter(org.bukkit.event.block.CrafterCraftEvent e) {
         if (legendId(e.getRecipe()) != null) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true) public void onSpikes(EntityDamageByEntityEvent e) {
+        if (e.getEntity() instanceof Player p && e.getDamager() instanceof LivingEntity attacker
+                && e.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK && wears(p, "spikecharm"))
+            attacker.damage(3);
+    }
+
+    // A swing effect for each legendary
+    @EventHandler(ignoreCancelled = true) public void onSwingEffect(EntityDamageByEntityEvent e) {
+        if (!(e.getDamager() instanceof Player p)) return;
+        String id = weaponId(p.getInventory().getItemInMainHand());
+        if (id == null) return;
+        Particle particle = switch (id) {
+            case "hammer" -> Particle.ELECTRIC_SPARK;
+            case "biomeaxe" -> Particle.HAPPY_VILLAGER;
+            case "dragonfall" -> Particle.REVERSE_PORTAL;
+            case "scythe" -> Particle.SOUL;
+            case "dagger" -> Particle.SMOKE;
+            default -> Particle.END_ROD;
+        };
+        e.getEntity().getWorld().spawnParticle(particle, e.getEntity().getLocation().add(0, 1, 0), 20, 0.4, 0.5, 0.4, 0.05);
+    }
+
+    /* ---------- Void Dealer model and animations: display entities that follow an invisible boss ---------- */
+    private static final String[] PARTS = {"head", "body", "rarm", "larm", "rleg", "lleg"};
+    private static final float[][] PIVOTS = {{0, 33, 0}, {0, 25, 0}, {-9, 31, 0}, {9, 31, 0}, {-3, 17, 0}, {3, 17, 0}};
+    private static final float MODEL_SCALE = 2.4f;
+
+    private static final class Rig {
+        final List<ItemDisplay> parts = new ArrayList<>();
+        org.bukkit.boss.BossBar bar;
+        Location last;
+        int ticks, action, age;
+    }
+
+    private final Map<UUID, Rig> rigs = new HashMap<>();
+
+    private ItemStack modelItem(String model) {
+        ItemStack it = new ItemStack(Material.PAPER);
+        ItemMeta m = it.getItemMeta();
+        m.setItemModel(new NamespacedKey("cards", model));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    private ItemDisplay display(Location at, String model) {
+        return at.getWorld().spawn(at, ItemDisplay.class, d -> {
+            d.setItemStack(modelItem(model));
+            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            d.setPersistent(false);
+            d.setTeleportDuration(3);
+            d.setViewRange(3f);
+        });
+    }
+
+    private void act(WitherSkeleton boss, int action) {
+        Rig rig = rigs.get(boss.getUniqueId());
+        if (rig != null) { rig.action = action; rig.age = 0; }
+    }
+
+    private void detach(UUID id) {
+        Rig rig = rigs.remove(id);
+        if (rig == null) return;
+        rig.parts.forEach(Entity::remove);
+        rig.bar.removeAll();
+    }
+
+    private void attach(WitherSkeleton boss) {
+        if (rigs.containsKey(boss.getUniqueId())) return;
+        Rig rig = new Rig();
+        rig.bar = Bukkit.createBossBar("The Void Dealer", org.bukkit.boss.BarColor.PURPLE, org.bukkit.boss.BarStyle.SEGMENTED_10);
+        rig.last = boss.getLocation();
+        for (String part : PARTS) rig.parts.add(display(boss.getLocation(), "void_" + part));
+        rigs.put(boss.getUniqueId(), rig);
+        UUID id = boss.getUniqueId();
+        new BukkitRunnable() {
+            public void run() {
+                if (rigs.get(id) != rig) { cancel(); return; }
+                if (!boss.isValid() || boss.isDead()) { detach(id); cancel(); return; }
+                rig.ticks += 2;
+                if (rig.action > 0) rig.age += 2;
+                animate(boss, rig);
+                if (rig.ticks % 20 != 0) return;
+                List<Player> near = boss.getWorld().getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR
+                    && p.getLocation().distanceSquared(boss.getLocation()) < 60 * 60).toList();
+                rig.bar.removeAll();
+                near.forEach(rig.bar::addPlayer);
+                rig.bar.setProgress(Math.max(0, Math.min(1, boss.getHealth() / 1024)));
+                if (!near.isEmpty()) fight(boss, near);
+            }
+        }.runTaskTimer(this, 1, 2);
+    }
+
+    private void animate(WitherSkeleton boss, Rig rig) {
+        Location now = boss.getLocation();
+        boolean walking = now.getWorld().equals(rig.last.getWorld()) && Math.hypot(now.getX() - rig.last.getX(), now.getZ() - rig.last.getZ()) > 0.02;
+        rig.last = now;
+        float swing = walking ? (float) Math.sin(rig.ticks * 0.3) * 0.6f : 0;
+        float bob = (float) Math.sin(rig.ticks * 0.1) * 0.06f;
+        // x rotation: negative raises a limb forwards
+        float[] rx = {bob, 0, -swing + bob, swing - bob, swing, -swing};
+        float[] rz = {0, 0, 0, 0, 0, 0};
+        int age = rig.age;
+        if (rig.action == 1) { // card toss
+            rx[2] = age < 12 ? -2.8f * age / 12 : -2.8f + 2.4f * Math.min(1, (age - 12) / 4f);
+            if (age == 14) cardToss(boss);
+            if (age >= 24) rig.action = 0;
+        } else if (rig.action == 2) { // two-handed slam
+            rx[2] = rx[3] = age < 14 ? -3f * age / 14 : -0.3f;
+            rx[0] = age < 14 ? -0.2f : 0.35f;
+            if (age == 16) {
+                boss.getWorld().spawnParticle(Particle.EXPLOSION, boss.getLocation(), 12, 4, 0.2, 4);
+                boss.getWorld().playSound(boss.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 2, 0.6f);
+            }
+            if (age >= 26) rig.action = 0;
+        } else if (rig.action == 3) { // cast: arms spread
+            float lift = Math.min(1, age / 8f) * 2f;
+            rz[2] = lift; rz[3] = -lift;
+            rx[0] = -0.3f;
+            boss.getWorld().spawnParticle(Particle.REVERSE_PORTAL, boss.getLocation().add(0, 5, 0), 20, 2, 1, 2, 0.05);
+            if (age >= 30) rig.action = 0;
+        }
+        Location at = now.clone();
+        at.setYaw(boss.getBodyYaw());
+        at.setPitch(0);
+        float k = MODEL_SCALE / 16f;
+        for (int i = 0; i < rig.parts.size(); i++) {
+            ItemDisplay d = rig.parts.get(i);
+            float[] v = PIVOTS[i];
+            d.teleport(at);
+            d.setInterpolationDelay(0);
+            d.setInterpolationDuration(3);
+            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(-v[0] * k, v[1] * k, -v[2] * k),
+                new org.joml.Quaternionf().rotateZ(rz[i]).rotateX(rx[i]),
+                new org.joml.Vector3f(MODEL_SCALE, MODEL_SCALE, MODEL_SCALE), new org.joml.Quaternionf()));
+        }
+    }
+
+    private void cardToss(WitherSkeleton boss) {
+        Location from = boss.getLocation().add(0, 5, 0);
+        Player target = boss.getTarget() instanceof Player p ? p : boss.getWorld().getPlayers().stream()
+            .filter(p -> p.getGameMode() == GameMode.SURVIVAL && p.getLocation().distanceSquared(from) < 1600).findFirst().orElse(null);
+        if (target == null) return;
+        Vector aim = toward(from, target.getLocation().add(0, 1, 0), 1.1);
+        String[] faces = {"alchemist", "netherite", "barrier", "lightning", "shadow"};
+        for (int n = -2; n <= 2; n++) {
+            Vector step = aim.clone().rotateAroundY(n * 0.18);
+            ItemDisplay card = display(from, faces[n + 2]);
+            new BukkitRunnable() {
+                int life = 0;
+                public void run() {
+                    Location next = card.getLocation().add(step);
+                    next.setYaw(life * 45f);
+                    card.teleport(next);
+                    for (Entity x : next.getWorld().getNearbyEntities(next, 1, 1, 1))
+                        if (x instanceof Player hit && hit.getGameMode() == GameMode.SURVIVAL) {
+                            hit.damage(9, boss);
+                            card.remove(); cancel(); return;
+                        }
+                    if (++life > 40 || next.getBlock().getType().isSolid()) { card.remove(); cancel(); }
+                }
+            }.runTaskTimer(this, 0, 1);
+        }
+        boss.getWorld().playSound(from, Sound.ITEM_BOOK_PAGE_TURN, 3, 0.5f);
     }
 
 }
